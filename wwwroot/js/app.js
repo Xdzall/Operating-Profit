@@ -1,0 +1,167 @@
+// Perilaku umum: buka/tutup sidebar, tab segment, filter tabel, konfirmasi hapus.
+(function () {
+  const shell = document.getElementById('shell');
+  const toggle = document.getElementById('toggleSidebar');
+  const scrim = document.getElementById('scrim');
+  const sidebar = document.getElementById('sidebar');
+  const main = document.querySelector('.main');
+  const mobile = () => window.matchMedia('(max-width: 1023px)').matches;
+  const syncSidebar = () => {
+    if (!shell || !sidebar) return;
+    const opened = mobile() ? shell.classList.contains('open') : true;
+    sidebar.inert = mobile() && !opened;
+    if (main) main.inert = mobile() && opened;
+    toggle?.setAttribute('aria-expanded', String(mobile() ? opened : !shell.classList.contains('collapsed')));
+    toggle?.setAttribute('aria-label', mobile() ? 'Buka menu navigasi' : shell.classList.contains('collapsed') ? 'Perluas sidebar' : 'Ciutkan sidebar');
+  };
+  const closeSidebar = () => { shell.classList.remove('open'); syncSidebar(); toggle?.focus(); };
+
+  try { if (localStorage.getItem('op.sidebar') === 'collapsed' && !mobile()) shell.classList.add('collapsed'); } catch (e) { }
+  toggle?.addEventListener('click', () => {
+    if (mobile()) {
+      shell.classList.toggle('open'); syncSidebar();
+      if (shell.classList.contains('open')) sidebar.querySelector('a')?.focus();
+      return;
+    }
+    shell.classList.toggle('collapsed');
+    syncSidebar();
+    try { localStorage.setItem('op.sidebar', shell.classList.contains('collapsed') ? 'collapsed' : 'open'); } catch (e) { }
+  });
+  scrim?.addEventListener('click', closeSidebar);
+  document.getElementById('closeSidebar')?.addEventListener('click', closeSidebar);
+  document.addEventListener('keydown', e => {
+    if (!mobile() || !shell?.classList.contains('open')) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeSidebar(); }
+    if (e.key === 'Tab') {
+      const links = Array.from(sidebar.querySelectorAll('a[href], button:not([disabled])'));
+      const first = links[0], last = links[links.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+    }
+  });
+  window.matchMedia('(max-width: 1023px)').addEventListener('change', () => {
+    shell?.classList.remove('open'); syncSidebar();
+  });
+  syncSidebar();
+
+  // Tab segment: tombol [data-tab] menampilkan panel [data-panel] yang sama.
+  document.querySelectorAll('[data-tabs]').forEach(group => {
+    const buttons = group.querySelectorAll('[data-tab]');
+    group.setAttribute('role', 'tablist');
+    group.setAttribute('aria-label', 'Bagian perbandingan');
+    buttons.forEach(b => {
+      b.id = 'tab-' + b.dataset.tab;
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-controls', 'panel-' + b.dataset.tab);
+      const panel = document.querySelector('[data-panel="' + b.dataset.tab + '"]');
+      if (panel) {
+        panel.id = 'panel-' + b.dataset.tab;
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', b.id);
+      }
+    });
+    const show = name => {
+      buttons.forEach(b => {
+        const selected = b.dataset.tab === name;
+        b.classList.toggle('active', selected);
+        b.setAttribute('aria-selected', String(selected));
+        b.tabIndex = selected ? 0 : -1;
+      });
+      document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== name));
+      const url = new URL(location.href);
+      url.searchParams.set('tab', name);
+      history.replaceState(null, '', url);
+    };
+    buttons.forEach(b => b.addEventListener('click', () => show(b.dataset.tab)));
+    group.addEventListener('keydown', e => {
+      const index = Array.from(buttons).indexOf(e.target);
+      if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
+        : (index + (e.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+      show(buttons[next].dataset.tab); buttons[next].focus();
+    });
+    const activeTab = Array.from(buttons).find(b => b.classList.contains('active')) || buttons[0];
+    if (activeTab) show(activeTab.dataset.tab);
+  });
+
+  // Filter tabel generik: [data-filter-for="tableId"] berisi input[data-f] / select[data-f] / checkbox[data-f=changed].
+  document.querySelectorAll('[data-filter-for]').forEach(bar => {
+    const table = document.getElementById(bar.dataset.filterFor);
+    if (!table) return;
+    const rows = Array.from(table.querySelectorAll('tbody tr[data-row]'));
+    const counter = document.querySelector('[data-count-for="' + bar.dataset.filterFor + '"]');
+    const apply = () => {
+      const q = (bar.querySelector('[data-f=q]')?.value || '').trim().toLowerCase();
+      const series = bar.querySelector('[data-f=series]')?.value || '';
+      const customer = bar.querySelector('[data-f=customer]')?.value || '';
+      const region = bar.querySelector('[data-f=region]')?.value || '';
+      const onlyChanged = bar.querySelector('[data-f=changed]')?.checked;
+      let n = 0;
+      rows.forEach(r => {
+        const ok = (!q || r.dataset.search.includes(q)) && (!series || r.dataset.series === series)
+          && (!customer || r.dataset.customer === customer) && (!region || r.dataset.region === region)
+          && (!onlyChanged || r.dataset.changed === '1');
+        r.classList.toggle('hidden', !ok);
+        if (ok) n++;
+      });
+      if (counter) counter.textContent = n.toLocaleString('id-ID');
+      table.querySelector('.empty-row')?.classList.toggle('hidden', n > 0);
+      const active = [series, customer, region, onlyChanged].filter(Boolean).length;
+      const badge = bar.querySelector('[data-filter-active]');
+      if (badge) badge.textContent = active ? active + ' aktif' : '';
+      const reset = bar.querySelector('[data-filter-reset]');
+      if (reset) reset.disabled = !q && !active;
+    };
+    bar.querySelector('[data-filter-reset]')?.addEventListener('click', () => {
+      bar.querySelectorAll('[data-f]').forEach(input => {
+        if (input.type === 'checkbox') input.checked = false;
+        else input.value = '';
+      });
+      apply();
+      bar.querySelector('[data-f=q]')?.focus();
+    });
+    bar.addEventListener('input', apply);
+    bar.addEventListener('change', apply);
+    apply();
+  });
+
+  // Konfirmasi sebelum hapus. Memakai <dialog> sendiri, bukan window.confirm(): confirm bawaan
+  // diblokir di webview (mis. VS Code Simple Browser) atau bila pengguna pernah memilih
+  // "jangan tampilkan dialog lagi", sehingga form batal terkirim tanpa pesan apa pun.
+  let confirmDialog = null;
+  const askConfirm = (message, onYes) => {
+    if (!confirmDialog) {
+      confirmDialog = document.createElement('dialog');
+      confirmDialog.className = 'modal';
+      confirmDialog.setAttribute('aria-labelledby', 'confirmTitle');
+      confirmDialog.setAttribute('aria-describedby', 'confirmText');
+      confirmDialog.innerHTML =
+        '<div class="modal-head"><h3 id="confirmTitle">Konfirmasi hapus</h3></div>' +
+        '<div class="modal-body"><p id="confirmText"></p></div>' +
+        '<div class="modal-foot">' +
+        '<button type="button" class="btn btn-outline" data-confirm-no>Batal</button>' +
+        '<button type="button" class="btn btn-danger" data-confirm-yes>Hapus</button></div>';
+      document.body.appendChild(confirmDialog);
+      confirmDialog.querySelector('[data-confirm-no]').addEventListener('click', () => confirmDialog.close());
+    }
+    confirmDialog.querySelector('#confirmText').textContent = message;
+    const yes = confirmDialog.querySelector('[data-confirm-yes]');
+    yes.onclick = () => { confirmDialog.close(); onYes(); };
+    if (typeof confirmDialog.showModal === 'function') {
+      confirmDialog.showModal();
+      confirmDialog.querySelector('[data-confirm-no]').focus();
+    } else {
+      onYes(); // browser sangat lama tanpa <dialog>: langsung kirim
+    }
+  };
+  document.querySelectorAll('form[data-confirm]').forEach(f => f.addEventListener('submit', e => {
+    if (f.dataset.confirmed === '1') return;
+    e.preventDefault();
+    askConfirm(f.dataset.confirm, () => {
+      f.dataset.confirmed = '1';
+      f.querySelectorAll('button[type=submit]').forEach(b => b.disabled = true);
+      HTMLFormElement.prototype.submit.call(f);
+    });
+  }));
+})();

@@ -1,0 +1,11 @@
+﻿@{
+    var code = ViewData["Code"] as int? ?? 500;
+    ViewData["Title"] = code == 404 ? "Halaman tidak ditemukan" : "Terjadi kesalahan";
+    ViewData["Subtitle"] = code == 404 ? "Alamat yang dibuka tidak ada." : "Permintaan tidak bisa diproses. Coba lagi atau hubungi admin aplikasi.";
+}
+<div class="card empty">
+    @Icons.Get(code == 404 ? "search" : "alert", 32)
+    <h2>@(code == 404 ? "404 · Tidak ditemukan" : $"{code} · Kesalahan server")</h2>
+    <p>Kembali ke halaman utama untuk melanjutkan simulasi.</p>
+    <a class="btn btn-primary" href="~/">Ke editor simulasi</a>
+</div>

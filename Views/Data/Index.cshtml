@@ -1,0 +1,164 @@
+@model DataViewModel
+@{
+    ViewData["Title"] = "Data dasar";
+    ViewData["Subtitle"] = "Kelola file sumber simulasi.";
+    ViewData["Nav"] = "data";
+    var a = Model.Active;
+    var months = Model.ActiveMonths;
+    var focus = Model.Focus;
+}
+
+<nav class="workflow" aria-label="Alur simulasi">
+    <ol>
+        <li class="current"><a href="~/data" aria-current="step"><span class="step-number">1</span> Data dasar</a></li>
+        <li><a href="~/simulasi"><span class="step-number">2</span> Simulasi</a></li>
+        <li><a href="~/perbandingan"><span class="step-number">3</span> Perbandingan</a></li>
+    </ol>
+    <span class="workflow-note">Mulai dari file sumber yang valid</span>
+</nav>
+<div class="data-page stack">
+<div class="data-grid">
+
+    <section class="card upload-card">
+        <div class="card-head"><div><h2>Upload data dasar</h2><p>MP Maps Source · 12 sheet Apr–Mar</p></div></div>
+        <form class="card-body" method="post" action="~/data/upload" enctype="multipart/form-data" id="uploadForm">
+            @Html.AntiForgeryToken()
+            <label class="drop" id="drop">
+                @Icons.Get("sheet", 30)
+                <b>Pilih atau seret file Excel ke sini</b>
+                <small id="fileHint">.xlsx / .xlsm / .xls · maksimal 60 MB</small>
+                <input type="file" name="file" id="file" accept=".xlsx,.xlsm,.xls" aria-label="Pilih file Excel data dasar" aria-describedby="fileHint fileName fileError" required />
+                <div class="file-name" id="fileName" role="status">Belum ada file dipilih</div>
+            </label>
+            <p class="upload-error tone-down small" id="fileError" role="alert"></p>
+            <label class="field">Catatan (opsional)
+                <input class="input" name="notes" maxlength="500" placeholder="mis. Forecast MM Nov 2026" />
+            </label>
+            <button class="btn btn-primary" type="submit" id="uploadBtn">@Icons.Get("upload", 16) <span data-upload-label>Upload & validasi</span></button>
+            <p class="small muted" id="uploadStatus" role="status">File yang valid langsung menjadi data aktif.</p>
+            <details class="disclosure upload-help">
+                <summary>Ketentuan file</summary>
+                <p class="detail-help">Gunakan MP Maps Source dengan 12 sheet Apr–Mar. Total sales dan laba tiap sheet divalidasi. File yang valid langsung menjadi data aktif.</p>
+            </details>
+        </form>
+    </section>
+
+    <section class="card active-data-card">
+        <div class="card-head">
+            <div class="context-title"><div class="eyebrow">Sumber perhitungan</div><h2>Data aktif</h2><p>@(a is null ? "Belum ada file." : a.Name)</p></div>
+            @if (a is not null) { <div class="actions"><span class="pill pill-ok">Aktif</span></div> }
+        </div>
+        @if (a is null)
+        {
+            <div class="card-body"><div class="alert alert-info">@Icons.Get("info", 16)<span>Upload Excel untuk mulai simulasi.</span></div></div>
+        }
+        else
+        {
+            <div class="data-active-meta">Di-upload @Fmt.Date(a.UploadedAt) oleh @a.UploadedBy</div>
+            <div class="kpis data-kpis">
+                <div class="kpi"><div class="kpi-label">Model</div><div class="kpi-value">@Fmt.Int(a.ModelCount)</div><div class="kpi-sub">@Fmt.Int(a.RowCount) baris model × bulan</div></div>
+                <div class="kpi"><div class="kpi-label">Qty FY</div><div class="kpi-value">@Fmt.Int(months.Sum(m => m.TotalQty))</div><div class="kpi-sub">unit CU + CS</div></div>
+                <div class="kpi"><div class="kpi-label">Penjualan FY</div><div class="kpi-value">@Fmt.Mn(months.Sum(m => m.TotalSales))</div><div class="kpi-sub">Juta IDR</div></div>
+                <div class="kpi"><div class="kpi-label">Laba operasional FY</div><div class="kpi-value">@Fmt.Mn(months.Sum(m => m.TotalOp))</div><div class="kpi-sub">Juta IDR</div></div>
+            </div>
+            <div class="monthly-data-head"><h3>Rincian per bulan</h3><span class="small muted">Apr–Mar · nilai dalam Juta IDR</span></div>
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Data aktif per bulan, geser untuk kolom lainnya">
+                <table class="tbl identity-table">
+                    <thead><tr><th>Bulan</th><th class="num">Kurs dasar</th><th class="num">Rasio import charge</th><th class="num">Qty</th><th class="num">Sales</th><th class="num">OP</th></tr></thead>
+                    <tbody>
+                    @foreach (var m in months)
+                    {
+                        <tr><td class="strong">@Fmt.Month(m.MonthNo)</td><td class="num">@Fmt.Int(m.FxBase)</td><td class="num">@Fmt.Pct(m.ImportRatio, 3)</td>
+                            <td class="num">@Fmt.Int(m.TotalQty)</td><td class="num">@Fmt.Mn(m.TotalSales)</td><td class="num @(m.TotalOp < 0 ? "tone-down" : "")">@Fmt.Mn(m.TotalOp)</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <div class="data-next"><span class="small muted">Data aktif dipakai untuk simulasi berikutnya.</span><a class="btn btn-outline" href="~/simulasi">@Icons.Get("sliders", 16) Buka simulasi</a></div>
+        }
+    </section>
+</div>
+
+@if (focus is not null)
+{
+    var errs = focus.Issues.Count(i => i.Severity == "Error");
+    var warns = focus.Issues.Count(i => i.Severity == "Warning");
+    <section class="card validation-card" id="validation">
+        <div class="card-head">
+            <div class="context-title"><h2>Hasil validasi</h2><p>@focus.Name</p><p class="small">@focus.FileName · @Fmt.Date(focus.UploadedAt)</p></div>
+            <div class="actions">
+                @if (errs > 0) { <span class="pill pill-err">@errs error</span> }
+                @if (warns > 0) { <span class="pill pill-warn">@warns peringatan</span> }
+                @if (errs == 0 && warns == 0) { <span class="pill pill-ok">Lolos semua cek</span> }
+            </div>
+        </div>
+        <div class="card-body validation-issues">
+            @if (focus.Issues.Count == 0)
+            {
+                <div class="alert alert-ok">@Icons.Get("check", 16)<span>Total setiap bulan cocok dengan baris Total MP Maps. Data lolos validasi.</span></div>
+            }
+            @if (errs > 0) { <p class="small muted">Perbaiki error pada file sumber, lalu upload ulang. File ini belum bisa dipakai untuk simulasi.</p> }
+            @foreach (var i in focus.Issues.OrderBy(i => i.Severity == "Error" ? 0 : i.Severity == "Warning" ? 1 : 2).ThenBy(i => i.MonthNo))
+            {
+                var cls = i.Severity == "Error" ? "alert-err" : i.Severity == "Warning" ? "alert-warn" : "alert-info";
+                <div class="alert @cls">@Icons.Get(i.Severity == "Info" ? "info" : "alert", 16)<span>@i.Message</span></div>
+            }
+        </div>
+    </section>
+}
+
+<section class="card dataset-history">
+    <div class="card-head"><div><h2>Riwayat upload</h2><p>Pilih nama file untuk melihat hasil validasinya.</p></div><div class="actions"><span class="pill pill-gray">@Model.Datasets.Count file</span></div></div>
+    <div class="editor-filters history-filters" data-filter-for="datasetTable">
+        <div class="search-row"><div class="input-wrap">@Icons.Get("search", 15)<input class="input" data-f="q" aria-label="Cari file pada riwayat upload" placeholder="Cari nama file atau catatan…" /></div><button class="btn btn-outline clear-filters" type="button" data-filter-reset>Reset filter</button></div>
+        <p class="small muted history-count"><b data-count-for="datasetTable" aria-live="polite">@Model.Datasets.Count</b> file ditampilkan</p>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Riwayat upload, geser untuk kolom lainnya">
+        <table class="tbl identity-table" id="datasetTable">
+            <thead><tr><th>File</th><th>Upload</th><th>Status</th><th class="num">Model</th><th>Catatan</th><th><span class="sr-only">Tindakan</span></th></tr></thead>
+            <tbody>
+            @if (Model.Datasets.Count == 0)
+            {
+                <tr class="empty-row"><td colspan="6">Belum ada file yang di-upload.</td></tr>
+            }
+            @foreach (var ds in Model.Datasets)
+            {
+                <tr data-row data-search="@((ds.Name + " " + ds.FileName + " " + ds.Notes).ToLowerInvariant())" class="@(focus?.Id == ds.Id ? "is-changed" : "")">
+                    <td><a class="cell-main" href="~/data?id=@ds.Id#validation">@ds.Name</a><div class="cell-sub">@ds.FileName</div></td>
+                    <td class="nowrap">@Fmt.Date(ds.UploadedAt)<div class="cell-sub">@ds.UploadedBy</div></td>
+                    <td>
+                        @if (ds.IsActive) { <span class="pill pill-ok">Aktif</span> }
+                        else if (ds.HasErrors) { <span class="pill pill-err">Gagal validasi</span> }
+                        else { <span class="pill pill-gray">Tidak aktif</span> }
+                    </td>
+                    <td class="num">@Fmt.Int(ds.ModelCount)</td>
+                    <td class="muted">@ds.Notes</td>
+                    <td class="nowrap" style="text-align:right">
+                        @if (!ds.IsActive && !ds.HasErrors)
+                        {
+                            <form class="inline" method="post" action="~/data/@ds.Id/aktifkan">
+                                @Html.AntiForgeryToken()
+                                <button class="btn btn-outline btn-sm" type="submit">Aktifkan</button>
+                            </form>
+                        }
+                        @if (!ds.IsActive)
+                        {
+                            <form class="inline" method="post" action="~/data/@ds.Id/hapus" data-confirm="Hapus data &quot;@ds.Name&quot;? Tindakan ini tidak bisa dibatalkan.">
+                                @Html.AntiForgeryToken()
+                                <button class="btn btn-ghost btn-sm" type="submit" title="Hapus" aria-label="Hapus @ds.Name">@Icons.Get("trash", 15)</button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+            @if (Model.Datasets.Count > 0) { <tr class="empty-row hidden"><td colspan="6">Tidak ada file yang cocok. Ubah pencarian atau reset filter.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+</div>
+
+@section Scripts {
+    <script src="~/js/data.js" asp-append-version="true"></script>
+}

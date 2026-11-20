@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Data dasar · Operating Profit</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/css/app.css?v=6WOY_USZhJg6V3pty0Q-psKY_59XqlaKDPV5zUTu9KY" />
+    <link rel="icon" href="/favicon.ico" />
+</head>
+<body>
+<a class="skip-link" href="#mainContent">Lewati ke konten utama</a>
+<div class="shell" id="shell">
+    <aside class="sidebar" id="sidebar" aria-label="Navigasi aplikasi">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true">P</span>
+            <div class="brand-text">
+                <div class="brand-name">Panasonic</div>
+                <div class="brand-sub">Operating Profit</div>
+            </div>
+            <button class="icon-btn drawer-close" id="closeSidebar" type="button" aria-label="Tutup menu"><svg class='icon ' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><line x1='18' y1='6' x2='6' y2='18'/><line x1='6' y1='6' x2='18' y2='18'/></svg></button>
+        </div>
+
+        <div class="org-card">
+            <svg class='icon ' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M3 21h18'/><path d='M5 21V7l7-4 7 4v14'/><path d='M9 21v-6h6v6'/><path d='M9 10h.01M15 10h.01'/></svg>
+            <div>
+                <div class="org-title">BU Air Conditioner</div>
+                <div class="org-sub">FY2026 · Apr–Mar</div>
+            </div>
+        </div>
+
+        <nav class="nav" aria-label="Menu utama">
+            <div class="nav-section">Workspace</div>
+            <a class="nav-item " aria-label="Simulasi" title="Simulasi" href="/simulasi"><svg class='icon ' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><line x1='4' y1='21' x2='4' y2='14'/><line x1='4' y1='10' x2='4' y2='3'/><line x1='12' y1='21' x2='12' y2='12'/><line x1='12' y1='8' x2='12' y2='3'/><line x1='20' y1='21' x2='20' y2='16'/><line x1='20' y1='12' x2='20' y2='3'/><line x1='1' y1='14' x2='7' y2='14'/><line x1='9' y1='8' x2='15' y2='8'/><line x1='17' y1='16' x2='23' y2='16'/></svg> <span>Simulasi</span></a>
+            <a class="nav-item " aria-label="Perbandingan" title="Perbandingan" href="/perbandingan"><svg class='icon ' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M3 3v18h18'/><rect x='7' y='10' width='3' height='8' rx='1'/><rect x='14' y='6' width='3' height='12' rx='1'/></svg> <span>Perbandingan</span>
+ <span class="nav-badge">1</span> </a>
+            <a class="nav-item active" aria-label="Data dasar" title="Data dasar" aria-current="page" href="/data"><svg class='icon ' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='17 8 12 3 7 8'/><line x1='12' y1='3' x2='12' y2='15'/></svg> <span>Data dasar</span></a>
+        </nav>
+
+        <div class="side-card">
+            <svg class='icon ' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/><polyline points='9 12 11 14 15 10'/></svg>
+            <div class="side-card-title">Data dasar aktif</div>
+                <div class="side-card-text" title="MP Maps Source - 2026 Forecast (1)">MP Maps Source - 2026 Forecast (1)</div>
+                <div class="side-card-meta">Upload 18 Nov 2026, 14.43</div>
+ <a class="side-card-link" href="/data">Kelola data dasar <svg class='icon ' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><line x1='5' y1='12' x2='19' y2='12'/><polyline points='12 5 19 12 12 19'/></svg></a>         </div>
+        <div class="side-foot"><span class="dot-live"></span> Simulasi OP <span class="ver">v1.0</span></div>
+    </aside>
+    <div class="scrim" id="scrim"></div>
+
+    <div class="main">
+        <header class="topbar">
+            <button class="icon-btn" id="toggleSidebar" type="button" aria-label="Buka/tutup menu" aria-controls="sidebar" aria-expanded="true"><svg class='icon ' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='3' width='18' height='18' rx='2'/><line x1='9' y1='3' x2='9' y2='21'/></svg></button>
+            <div class="page-head">
+                <div class="breadcrumb">BU Air Conditioner <span aria-hidden="true">/</span> Data dasar</div>
+                <h1>Data dasar</h1>
+ <p>Kelola file sumber simulasi.</p>             </div>
+            <div class="topbar-right">
+                <span class="chip"><svg class='icon ' width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='4' width='18' height='18' rx='2'/><line x1='16' y1='2' x2='16' y2='6'/><line x1='8' y1='2' x2='8' y2='6'/><line x1='3' y1='10' x2='21' y2='10'/></svg> 19 Nov 2026</span>
+                <span class="user">
+                    <span class="avatar">M</span>
+                    <span class="user-text"><b>mghaz</b><small>BU AC · PMI</small></span>
+                </span>
+            </div>
+        </header>
+
+        <main class="content" id="mainContent" tabindex="-1">
+            
+<div class="data-grid">
+    <section class="card">
+        <div class="card-head"><div><h2>Upload Excel</h2><p>MP Maps Source · 12 sheet Apr–Mar</p></div></div>
+        <form class="card-body" method="post" action="/data/upload" enctype="multipart/form-data" id="uploadForm" style="display:grid;gap:14px">
+            
+            <label class="drop" id="drop">
+                <svg class='icon ' width='30' height='30' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/><polyline points='14 2 14 8 20 8'/><path d='M8 13h8M8 17h8M12 11v8'/></svg>
+                <b>Pilih atau seret file Excel ke sini</b>
+                <small>.xlsx / .xlsm / .xls · maksimal 60 MB</small>
+                <input type="file" name="file" id="file" accept=".xlsx,.xlsm,.xls" required />
+                <div class="file-name" id="fileName"></div>
+            </label>
+            <label class="field">Catatan (opsional)
+                <input class="input" name="notes" maxlength="500" placeholder="mis. Forecast MM Nov 2026" />
+            </label>
+            <button class="btn btn-primary" type="submit" id="uploadBtn"><svg class='icon ' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/><polyline points='17 8 12 3 7 8'/><line x1='12' y1='3' x2='12' y2='15'/></svg> Upload & validasi</button>
+            <details class="disclosure upload-help">
+                <summary>Ketentuan file</summary>
+                <p class="detail-help">Gunakan MP Maps Source dengan 12 sheet Apr–Mar. Total sales dan laba tiap sheet divalidasi. File yang valid langsung menjadi data aktif.</p>
+            </details>
+        <input name="__RequestVerificationToken" type="hidden" value="CfDJ8LOoJwgOHgNHhVrQ7lABLeWZZnrlfkgQaZNIZkdPrMrdY4dDJkZoAY6FFOnWR6QnOkWa061ov_9gen9FMx6OEvohiT5jEuU5QcN0oYyGOogcqVubRh952xGtvCBXqgDEpJGoHpGwp5Y3txJn6ZdxQFw" /></form>
+    </section>
+
+    <section class="card">
+        <div class="card-head">
+            <div><h2>Data aktif</h2><p>MP Maps Source - 2026 Forecast (1)</p></div>
+ <div class="actions"><span class="pill pill-ok">Aktif</span></div>         </div>
+            <div class="kpis" style="margin-top:12px;border-top:1px solid var(--border)">
+                <div class="kpi"><div class="kpi-label">Model</div><div class="kpi-value v-blue">247</div><div class="kpi-sub">2.963 baris model × bulan</div></div>
+                <div class="kpi"><div class="kpi-label">Qty FY</div><div class="kpi-value">828.628</div><div class="kpi-sub">unit CU + CS</div></div>
+                <div class="kpi"><div class="kpi-label">Penjualan FY</div><div class="kpi-value">1.462.483,9</div><div class="kpi-sub">Juta IDR</div></div>
+                <div class="kpi"><div class="kpi-label">Laba operasional FY</div><div class="kpi-value tone-down">-15.430,2</div><div class="kpi-sub">Juta IDR</div></div>
+            </div>
+            <div class="table-wrap">
+                <table class="tbl">
+                    <thead><tr><th>Bulan</th><th class="num">Kurs dasar</th><th class="num">Rasio import charge</th><th class="num">Qty</th><th class="num">Sales</th><th class="num">OP</th></tr></thead>
+                    <tbody>
+                        <tr><td class="strong">Apr</td><td class="num">16.993</td><td class="num">2,296%</td>
+                            <td class="num">52.096</td><td class="num">89.449,9</td><td class="num ">2.823,1</td></tr>
+                        <tr><td class="strong">Mei</td><td class="num">17.324</td><td class="num">2,418%</td>
+                            <td class="num">29.383</td><td class="num">51.669,6</td><td class="num tone-down">-4.667,6</td></tr>
+                        <tr><td class="strong">Jun</td><td class="num">17.789</td><td class="num">2,825%</td>
+                            <td class="num">76.802</td><td class="num">132.264,9</td><td class="num ">4.543,3</td></tr>
+                        <tr><td class="strong">Jul</td><td class="num">17.856</td><td class="num">2,636%</td>
+                            <td class="num">89.508</td><td class="num">165.881,9</td><td class="num tone-down">-448,7</td></tr>
+                        <tr><td class="strong">Agu</td><td class="num">18.078</td><td class="num">2,463%</td>
+                            <td class="num">69.850</td><td class="num">122.139,3</td><td class="num tone-down">-5.720,0</td></tr>
+                        <tr><td class="strong">Sep</td><td class="num">17.703</td><td class="num">2,173%</td>
+                            <td class="num">91.088</td><td class="num">148.746,1</td><td class="num tone-down">-922,1</td></tr>
+                        <tr><td class="strong">Okt</td><td class="num">17.998</td><td class="num">2,053%</td>
+                            <td class="num">67.851</td><td class="num">113.890,6</td><td class="num tone-down">-4.316,0</td></tr>
+                        <tr><td class="strong">Nov</td><td class="num">18.128</td><td class="num">2,594%</td>
+                            <td class="num">66.478</td><td class="num">115.374,7</td><td class="num tone-down">-4.523,6</td></tr>
+                        <tr><td class="strong">Des</td><td class="num">18.000</td><td class="num">2,696%</td>
+                            <td class="num">58.831</td><td class="num">105.508,0</td><td class="num tone-down">-3.211,3</td></tr>
+                        <tr><td class="strong">Jan</td><td class="num">18.000</td><td class="num">2,822%</td>
+                            <td class="num">69.779</td><td class="num">126.133,6</td><td class="num tone-down">-1.796,4</td></tr>
+                        <tr><td class="strong">Feb</td><td class="num">18.000</td><td class="num">2,681%</td>
+                            <td class="num">77.006</td><td class="num">142.889,0</td><td class="num ">196,9</td></tr>
+                        <tr><td class="strong">Mar</td><td class="num">18.000</td><td class="num">2,571%</td>
+                            <td class="num">79.956</td><td class="num">148.536,4</td><td class="num ">2.612,2</td></tr>
+                    </tbody>
+                </table>
+            </div>
+    </section>
+</div>
+
+    <section class="card">
+        <div class="card-head">
+            <div><h2>Hasil validasi · MP Maps Source - 2026 Forecast (1)</h2><p>MP Maps Source - 2026 Forecast (1).xlsx · 18 Nov 2026, 14.43</p></div>
+            <div class="actions">
+ <span class="pill pill-ok">Lolos semua cek</span>             </div>
+        </div>
+        <div class="card-body" style="display:grid;gap:8px">
+                <div class="alert alert-ok"><svg class='icon ' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><polyline points='20 6 9 17 4 12'/></svg><span>Total setiap bulan cocok dengan baris Total MP Maps. Data siap dipakai.</span></div>
+        </div>
+    </section>
+
+<section class="card">
+    <div class="card-head"><div><h2>Riwayat upload</h2></div></div>
+    <div class="table-wrap" style="margin-top:14px">
+        <table class="tbl">
+            <thead><tr><th>File</th><th>Upload</th><th>Status</th><th class="num">Model</th><th>Catatan</th><th></th></tr></thead>
+            <tbody>
+                <tr class="is-changed">
+                    <td><a class="cell-main" href="/data?id=1">MP Maps Source - 2026 Forecast (1)</a><div class="cell-sub">MP Maps Source - 2026 Forecast (1).xlsx</div></td>
+                    <td class="nowrap">18 Nov 2026, 14.43<div class="cell-sub">mghaz</div></td>
+                    <td>
+ <span class="pill pill-ok">Aktif</span>                     </td>
+                    <td class="num">247</td>
+                    <td class="muted">Forecast Nov 2026</td>
+                    <td class="nowrap" style="text-align:right">
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+
+
+        </main>
+        <footer class="footer">
+            <span>Panasonic Manufacturing Indonesia</span>
+            <span>Nilai keuangan dalam juta IDR</span>
+        </footer>
+    </div>
+</div>
+<input name="__RequestVerificationToken" type="hidden" value="CfDJ8LOoJwgOHgNHhVrQ7lABLeWZZnrlfkgQaZNIZkdPrMrdY4dDJkZoAY6FFOnWR6QnOkWa061ov_9gen9FMx6OEvohiT5jEuU5QcN0oYyGOogcqVubRh952xGtvCBXqgDEpJGoHpGwp5Y3txJn6ZdxQFw" />
+<script src="/js/app.js?v=8L5BmmlPuLuF_8zoDFxvpA0NNvUNHAu5Si-hwTkLO1o"></script>
+
+<script>
+(function () {
+  const drop = document.getElementById('drop'), file = document.getElementById('file'), name = document.getElementById('fileName');
+  const show = () => { name.textContent = file.files.length ? file.files[0].name + ' · ' + (file.files[0].size / 1048576).toFixed(1) + ' MB' : ''; };
+  file.addEventListener('change', show);
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('drag'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('drag'); }));
+  drop.addEventListener('drop', e => { if (e.dataTransfer.files.length) { file.files = e.dataTransfer.files; show(); } });
+  document.getElementById('uploadForm').addEventListener('submit', () => {
+    const b = document.getElementById('uploadBtn'); b.disabled = true; b.lastChild.textContent = ' Memproses file… (±10–30 detik)';
+  });
+})();
+</script>
+
+</body>
+</html>

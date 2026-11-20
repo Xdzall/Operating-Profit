@@ -1,0 +1,231 @@
+@model EditorViewModel
+@using System.Text.Json
+@{
+    ViewData["Title"] = "Simulasi laba";
+    ViewData["Subtitle"] = "Ubah asumsi, lihat dampaknya pada laba.";
+    ViewData["Nav"] = "editor";
+    var d = Model.Data;
+}
+
+@if (d is null)
+{
+    <div class="card empty">
+        @Icons.Get("upload", 34)
+        <h2>Belum ada data dasar</h2>
+        <p>Upload MP Maps Source untuk mulai menghitung laba.</p>
+        <a class="btn btn-primary" href="~/data">@Icons.Get("upload", 16) Upload data dasar</a>
+    </div>
+    return;
+}
+
+@{
+    var payload = new
+    {
+        datasetId = d.Dataset.Id,
+        urls = new { preview = Url.Content("~/simulasi/preview"), generate = Url.Content("~/simulasi/generate") },
+        months = Enumerable.Range(1, 12).Select(n => new { no = n, name = Fmt.Month(n), fx = d.FxBase.GetValueOrDefault(n) }),
+        products = d.Products.Select(p => new { k = p.Key, t = p.Type, s = p.Series, c = p.Customer, r = p.Region, m = p.Models, q = p.QtyMonth, u = p.UnitsMonth, sa = p.SalesMonth }),
+        initial = Model.Initial is null ? null : new
+        {
+            monthStart = Model.Initial.MonthStart,
+            monthEnd = Model.Initial.MonthEnd,
+            fxGlobal = Model.Initial.FxGlobal,
+            fxMonth = Model.Initial.FxMonth,
+            products = Model.Initial.Products.ToDictionary(x => x.Key, x => new { dQty = x.Value.DQty, dPrice = x.Value.DPrice })
+        },
+        fromRun = Model.FromRun is null ? null : new { id = Model.FromRun.Id, name = Model.FromRun.Name }
+    };
+    var series = d.Products.Select(p => p.Series).Distinct().OrderBy(x => x).ToList();
+    var customers = d.Products.Select(p => p.Customer).Distinct().OrderBy(x => x).ToList();
+    var regions = d.Products.Select(p => p.Region).Distinct().OrderBy(x => x).ToList();
+}
+
+@if (Model.FromRun is not null)
+{
+    <div class="alert alert-info">@Icons.Get("history", 16)
+        <span>Melanjutkan <b>@Model.FromRun.Name</b>. Hasil akan disimpan sebagai simulasi baru.</span>
+    </div>
+}
+
+<div class="workflow" aria-label="Alur simulasi">
+    <ol>
+        <li><a href="#periodSection"><span class="step-number">1</span> Periode & kurs</a></li>
+        <li><a href="#productSection"><span class="step-number">2</span> Qty & harga</a></li>
+        <li><a href="#summary"><span class="step-number">3</span> Hasil simulasi</a></li>
+    </ol>
+    <span class="pill pill-gray" id="workflowChanges">Belum ada perubahan</span>
+</div>
+<div class="grid-2 editor-grid" id="editor">
+    <div class="stack">
+        <section class="card period-card" id="periodSection">
+            <div class="card-head">
+                <div>
+                    <h2><span class="step-number">1</span> Periode & kurs</h2>
+                    <p>Pilih bulan yang ingin disimulasikan. Perubahan berlaku dalam periode ini.</p>
+                </div>
+                <span class="chip period-chip" id="periodCount">12 bulan · Apr–Mar</span>
+            </div>
+            <div class="card-body">
+                <div class="form-grid">
+                    <label class="field">Dari bulan
+                        <select class="input" id="monthStart">
+                            @for (var i = 1; i <= 12; i++) { <option value="@i">@Fmt.Month(i)</option> }
+                        </select>
+                    </label>
+                    <label class="field">Sampai bulan
+                        <select class="input" id="monthEnd">
+                            @for (var i = 1; i <= 12; i++) { <option value="@i" selected="@(i == 12)">@Fmt.Month(i)</option> }
+                        </select>
+                    </label>
+                    <label class="field">Kurs USD (IDR / USD)
+                        <input class="input num" id="fxGlobal" type="number" min="0" step="1" placeholder="Pakai kurs dasar" inputmode="numeric" aria-describedby="fxHint" />
+                        <span class="field-hint" id="fxHint">Kosong = kurs dasar masing-masing bulan.</span>
+                    </label>
+                </div>
+                <details class="disclosure" id="monthDetails">
+                    <summary>Kurs berbeda per bulan <span class="disclosure-meta" id="customFxCount"></span></summary>
+                    <p class="detail-help">Kosong = mengikuti kurs simulasi atau kurs dasar.</p>
+                    <div class="months" id="months"></div>
+                </details>
+            </div>
+        </section>
+
+        <section class="card product-card" id="productSection">
+            <div class="card-head">
+                <div>
+                    <h2><span class="step-number">2</span> Qty & harga</h2>
+                    <p>Isi perubahan qty per bulan atau harga dalam persen.</p>
+                </div>
+                <div class="actions">
+                    <span class="pill pill-info" id="changedPill">0 model diubah</span>
+                    <button class="btn btn-outline btn-sm" type="button" id="resetProducts">@Icons.Get("reset", 14) Reset</button>
+                </div>
+            </div>
+            <div class="editor-filters" id="filters">
+                <div class="search-row">
+                    <div class="input-wrap f-search">@Icons.Get("search", 15)<input class="input" id="fq" placeholder="Cari model atau set" aria-label="Cari model atau set" /></div>
+                    <label class="check nowrap"><input type="checkbox" id="fchanged" /> Diubah saja</label>
+                    <button class="btn btn-link clear-filters hidden" type="button" id="clearFilters">Hapus filter</button>
+                </div>
+                <details class="disclosure filter-disclosure">
+                    <summary>Filter produk <span class="disclosure-meta" id="activeFilters"></span></summary>
+                    <div class="filter-options">
+                        <label class="field">Series<select class="input" id="fseries"><option value="">Semua series</option>@foreach (var s in series) { <option>@s</option> }</select></label>
+                        <label class="field">Customer<select class="input" id="fcustomer"><option value="">Semua customer</option>@foreach (var s in customers) { <option>@s</option> }</select></label>
+                        <label class="field">Region<select class="input" id="fregion"><option value="">Semua region</option>@foreach (var s in regions) { <option>@s</option> }</select></label>
+                    </div>
+                </details>
+            </div>
+            <details class="disclosure bulk-disclosure">
+                <summary>Ubah sekaligus</summary>
+                <div class="bulk-fields">
+                    <label class="field">Qty / bulan<span class="suffix" data-suffix="unit"><input class="input num" id="bulkQty" type="number" step="1" placeholder="0" /></span></label>
+                    <label class="field">Harga<span class="suffix" data-suffix="%"><input class="input num" id="bulkPrice" type="number" min="-99.9" step="0.1" placeholder="0" /></span></label>
+                    <button class="btn btn-outline" type="button" id="bulkApply">Terapkan ke hasil filter</button>
+                </div>
+                <p class="bulk-feedback" id="bulkFeedback" role="status"></p>
+            </details>
+            <div class="table-toolbar">
+                <span class="small muted" role="status"><b id="filteredCount">0</b> dari @d.Products.Count produk</span>
+                <label class="check small"><input type="checkbox" id="showProductDetails" /> Detail dasar</label>
+                <span class="changed-legend">Baris diubah</span>
+            </div>
+            <div class="table-wrap tall" tabindex="0" role="region" aria-label="Tabel qty dan harga produk, dapat digulir">
+                <table class="tbl simplified-editor" id="productTable">
+                    <caption class="sr-only">Data dasar dan perubahan simulasi per model. Kolom ubah qty dan ubah harga dapat diedit.</caption>
+                    <thead>
+                    <tr>
+                        <th>Model / set</th>
+                        <th class="product-detail">Kelompok</th>
+                        <th class="num product-base">Qty dasar<small>unit / periode</small></th>
+                        <th class="num product-detail">Sales dasar<small>juta IDR</small></th>
+                        <th class="num product-base">Harga dasar<small>IDR / unit</small></th>
+                        <th class="num bl editable-col">Ubah qty<small>unit / bulan</small></th>
+                        <th class="num editable-col">Ubah harga<small>% dari dasar</small></th>
+                        <th class="num product-base">Harga simulasi<small>IDR / unit</small></th>
+                        <th><span class="sr-only">Reset</span></th>
+                    </tr>
+                    </thead>
+                    <tbody id="productBody"></tbody>
+                </table>
+            </div>
+            <details class="disclosure calculation-help">
+                <summary>Cara penghitungan</summary>
+                <p class="detail-help">Qty dan sales dasar dijumlahkan sesuai periode. Perubahan qty berlaku setiap bulan; pada set, jumlah ditambahkan ke CU dan CS. Perubahan harga dihitung dari harga dasar.</p>
+            </details>
+        </section>
+    </div>
+
+    <aside class="stack sticky result-panel" aria-label="Hasil simulasi">
+    <section class="card summary-card" id="summary">
+        <div class="card-head">
+            <div>
+                <h2><span class="step-number">3</span> Hasil simulasi</h2>
+            </div>
+            <span class="side-note"><span class="status-dot" aria-hidden="true"></span><span id="previewStatus" role="status">Dihitung otomatis</span></span>
+        </div>
+        <div class="card-body summary-body">
+            <div class="summary-big" id="sumBig">
+                <span class="lbl">Laba operasional</span>
+                <span class="small muted" id="sumPeriod">Periode Apr–Mar</span>
+                <span class="val"><span id="sumOpSim">–</span><small>Juta IDR</small></span>
+                <div class="profit-comparison"><span class="profit-delta tone-flat" id="sumOpDelta" aria-live="polite">–</span><span class="small muted" id="sumBaseHint"></span></div>
+            </div>
+            <div>
+                <div class="kv"><span>Laba dasar</span><b id="sumOpBase">–</b></div>
+                <div class="kv"><span>Penjualan simulasi</span><b id="sumSales">–</b></div>
+                <div class="kv"><span>Margin laba</span><b id="sumOpPct">–</b></div>
+            </div>
+            <details class="disclosure summary-detail">
+                <summary>Rincian perubahan laba</summary>
+                <div class="detail-content">
+                <div class="kv"><span>Volume (qty)</span><b id="brVol">–</b></div>
+                <div class="kv"><span>Harga jual</span><b id="brPrice">–</b></div>
+                <div class="kv"><span>Import charge</span><b id="brImp">–</b></div>
+                <div class="kv"><span>Kurs USD</span><b id="brFx">–</b></div>
+                <div class="kv total"><span>Total selisih</span><b id="brTotal">–</b></div>
+                <div class="kv"><span>Penjualan dasar</span><b id="sumSalesB">–</b></div>
+                <div class="kv"><span>Marginal profit</span><b id="sumMp">–</b></div>
+                </div>
+            </details>
+            <div class="summary-actions">
+                <p class="small muted" id="needModel" aria-live="polite">Ubah qty atau harga satu model untuk menyimpan.</p>
+                <button class="btn btn-primary btn-block" type="button" id="btnGenerate" aria-describedby="needModel" disabled>@Icons.Get("compare", 16) Simpan & bandingkan</button>
+                <button class="btn btn-outline btn-block" type="button" id="btnResetAll">Reset semua</button>
+            </div>
+        </div>
+    </section>
+    <div class="card result-source">
+        <div><span>Data dasar</span><b>@d.Dataset.Name</b></div>
+        <div><span>Periode simulasi</span><b id="sourcePeriod">Apr–Mar · 12 bulan</b></div>
+    </div>
+    </aside>
+</div>
+
+<dialog class="modal" id="genDialog" aria-labelledby="genTitle" aria-describedby="genDescription">
+    <form method="dialog" id="genForm">
+        <div class="modal-head">
+            <h3 id="genTitle">Simpan simulasi</h3>
+            <p id="genDescription">Hasil tersimpan di Perbandingan.</p>
+        </div>
+        <div class="modal-body">
+            <label class="field">Nama simulasi <span class="field-hint">Opsional · nama otomatis jika kosong</span>
+                <input class="input" id="genName" maxlength="120" placeholder="Contoh: Harga YN +2%" />
+            </label>
+            <label class="field">Catatan (opsional)
+                <textarea class="input" id="genNotes" maxlength="500" placeholder="Asumsi atau tujuan simulasi"></textarea>
+            </label>
+            <div class="alert alert-err hidden" id="genError" role="alert"></div>
+        </div>
+        <div class="modal-foot">
+            <button class="btn btn-outline" value="cancel" type="button" id="genCancel">Batal</button>
+            <button class="btn btn-primary" type="submit" id="genSubmit">@Icons.Get("check", 16) Simpan & lihat perbandingan</button>
+        </div>
+    </form>
+</dialog>
+
+<script id="editorData" type="application/json">@Html.Raw(JsonSerializer.Serialize(payload, SimulationService.Json).Replace("</", "<\\/"))</script>
+
+@section Scripts {
+    <script src="~/js/editor.js" asp-append-version="true"></script>
+}

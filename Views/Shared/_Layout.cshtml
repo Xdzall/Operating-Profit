@@ -1,0 +1,110 @@
+﻿@inject DatasetService Datasets
+@{
+    var nav = ViewData["Nav"] as string ?? "";
+    SidebarInfo side;
+    try { side = await Datasets.SidebarAsync(); }
+    catch { side = new SidebarInfo(null, null, 0); } // jangan gagalkan halaman error bila database tidak terjangkau
+    var user = User.Identity?.IsAuthenticated == true ? User.Identity.Name! : Environment.UserName;
+    var shortUser = user.Contains('\\') ? user[(user.LastIndexOf('\\') + 1)..] : user;
+    var initials = string.Concat(shortUser.Split(' ', '.', '_').Where(s => s.Length > 0).Take(2).Select(s => char.ToUpperInvariant(s[0])));
+    var flash = TempData["Flash"] as string;
+    var error = TempData["Error"] as string;
+}
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] · Operating Profit</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="~/css/app.css" asp-append-version="true" />
+    <link rel="icon" href="~/favicon.ico" />
+</head>
+<body>
+<a class="skip-link" href="#mainContent">Lewati ke konten utama</a>
+<div class="shell" id="shell">
+    <aside class="sidebar" id="sidebar" aria-label="Navigasi aplikasi">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true">P</span>
+            <div class="brand-text">
+                <div class="brand-name">Panasonic</div>
+                <div class="brand-sub">Operating Profit</div>
+            </div>
+            <button class="icon-btn drawer-close" id="closeSidebar" type="button" aria-label="Tutup menu">@Icons.Get("x")</button>
+        </div>
+
+        <div class="org-card">
+            @Icons.Get("building", 18)
+            <div>
+                <div class="org-title">BU Air Conditioner</div>
+                <div class="org-sub">FY2026 · Apr–Mar</div>
+            </div>
+        </div>
+
+        <nav class="nav" aria-label="Menu utama">
+            <div class="nav-section">Workspace</div>
+            <a class="nav-item @(nav == "editor" ? "active" : "")" aria-label="Simulasi" title="Simulasi" aria-current="@(nav == "editor" ? "page" : null)" href="~/simulasi">@Icons.Get("sliders") <span>Simulasi</span></a>
+            <a class="nav-item @(nav == "compare" ? "active" : "")" aria-label="Perbandingan" title="Perbandingan" aria-current="@(nav == "compare" ? "page" : null)" href="~/perbandingan">@Icons.Get("compare") <span>Perbandingan</span>
+                @if (side.RunCount > 0) { <span class="nav-badge">@side.RunCount</span> }</a>
+            <a class="nav-item @(nav == "data" ? "active" : "")" aria-label="Data dasar" title="Data dasar" aria-current="@(nav == "data" ? "page" : null)" href="~/data">@Icons.Get("upload") <span>Data dasar</span></a>
+        </nav>
+
+        <div class="side-card">
+            @Icons.Get("shield", 20)
+            <div class="side-card-title">Data dasar aktif</div>
+            @if (side.DatasetName is not null)
+            {
+                <div class="side-card-text" title="@side.DatasetName">@side.DatasetName</div>
+                <div class="side-card-meta">Upload @Fmt.Date(side.UploadedAt!.Value)</div>
+            }
+            else
+            {
+                <div class="side-card-text"><a href="~/data">Upload MP Maps</a></div>
+            }
+            @if (side.DatasetName is not null) { <a class="side-card-link" href="~/data">Kelola data dasar @Icons.Get("arrow-right", 12)</a> }
+        </div>
+        <div class="side-foot"><span class="dot-live"></span> Simulasi OP <span class="ver">v1.0</span></div>
+    </aside>
+    <div class="scrim" id="scrim"></div>
+
+    <div class="main">
+        <header class="topbar">
+            <button class="icon-btn" id="toggleSidebar" type="button" aria-label="Buka/tutup menu" aria-controls="sidebar" aria-expanded="true">@Icons.Get("panel")</button>
+            <div class="page-head">
+                <div class="breadcrumb">BU Air Conditioner <span aria-hidden="true">/</span> @(nav == "compare" ? "Perbandingan" : nav == "data" ? "Data dasar" : "Simulasi")</div>
+                <h1>@ViewData["Title"]</h1>
+                @if (ViewData["Subtitle"] is string subtitle && !string.IsNullOrWhiteSpace(subtitle)) { <p>@subtitle</p> }
+            </div>
+            <div class="topbar-right">
+                <span class="chip">@Icons.Get("calendar", 15) @DateTime.Now.ToString("d MMM yyyy", new System.Globalization.CultureInfo("id-ID"))</span>
+                <span class="user">
+                    <span class="avatar">@(initials.Length > 0 ? initials : "U")</span>
+                    <span class="user-text"><b>@shortUser</b><small>BU AC · PMI</small></span>
+                </span>
+            </div>
+        </header>
+
+        <main class="content" id="mainContent" tabindex="-1">
+            @if (flash is not null)
+            {
+                <div class="alert alert-ok" role="status">@Icons.Get("check", 16) <span>@flash</span></div>
+            }
+            @if (error is not null)
+            {
+                <div class="alert alert-err" role="alert">@Icons.Get("alert", 16) <span>@error</span></div>
+            }
+            @RenderBody()
+        </main>
+        <footer class="footer">
+            <span>Panasonic Manufacturing Indonesia</span>
+            <span>Nilai keuangan dalam juta IDR</span>
+        </footer>
+    </div>
+</div>
+@Html.AntiForgeryToken()
+<script src="~/js/app.js" asp-append-version="true"></script>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

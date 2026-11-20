@@ -1,0 +1,21 @@
+﻿# .NET build outputs
+**/bin/
+**/obj/
+
+# Generated preview builds
+artifacts/**/preview-build/
+artifacts/**/visual-build/
+
+# Local configuration
+appsettings.Development.json
+
+# IDE
+.vs/
+.idea/
+
+# User-specific files
+*.user
+*.suo
+
+# Publish profiles (may contain credentials)
+Properties/PublishProfiles/*.pubxml
