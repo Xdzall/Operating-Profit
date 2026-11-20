@@ -139,6 +139,7 @@ public static class MpMapsImporter
                     Material = material, Dse = Num(v[V]), Labor = labor,
                     FixedOther = Num(v[AG]) + Num(v[AH]) - adjustFa - labor, OpUnit = opUnit
                 };
+                row.FixedTotal = row.Qty * row.FixedOther;
                 lines.Add(row);
                 sales += qty * price / 1e6;
                 op += qty * opUnit / 1e6;

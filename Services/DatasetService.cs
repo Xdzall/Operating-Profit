@@ -4,14 +4,19 @@ using OperatingProfit.Web.Data;
 
 namespace OperatingProfit.Web.Services;
 
-/// <summary>Produk di editor: set CU+CS (kunci = nama tanpa prefix) atau model tunggal. Qty & sales dasar per bulan (indeks 0 = Apr).</summary>
+/// <summary>Produk di editor mode gabung: set CU+CS (kunci = nama tanpa prefix) atau model tunggal. Qty & sales dasar per bulan (indeks 0 = Apr).</summary>
 public sealed record ProductInfo(string Key, string Type, string Series, string Customer, string Region, string Models,
-    double[] QtyMonth, double[] UnitsMonth, double[] SalesMonth);
+    double[] QtyMonth, double[] UnitsMonth, double[] SalesMonth, List<string> Members);
 
-/// <summary>Dataset aktif yang sudah dimuat ke memori untuk simulasi.</summary>
-public sealed record ActiveData(Dataset Dataset, List<CostRow> Rows, Dictionary<int, double> FxBase, List<ProductInfo> Products);
+/// <summary>Model di editor mode pisah: satu unit CU, CS, atau model tunggal.</summary>
+public sealed record ModelInfo(string Code, string UnitType, string SetKey, string Series, string Customer, string Region,
+    double[] QtyMonth, double[] SalesMonth);
 
-public sealed record SidebarInfo(string? DatasetName, DateTime? UploadedAt, int RunCount);
+/// <summary>Dataset yang sudah dimuat ke memori untuk simulasi.</summary>
+public sealed record ActiveData(Dataset Dataset, List<CostRow> Rows, Dictionary<int, double> FxBase, List<DatasetMonth> Months,
+    List<ProductInfo> Products, List<ModelInfo> Models);
+
+public sealed record SidebarInfo(string? DatasetName, DateTime? UploadedAt, int RunCount, string? Source);
 
 public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
 {
@@ -26,13 +31,18 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
 
     public static void InvalidateSidebar(IMemoryCache cache) => cache.Remove(SidebarKey);
 
-    public async Task<Dataset> ImportAsync(Stream file, string fileName, string user, string? notes, CancellationToken ct = default)
+    /// <summary>Upload 1 file (CU + CS) atau 2 file (line CU dan line CS) yang digabung menjadi satu data dasar.</summary>
+    public async Task<Dataset> ImportAsync(IReadOnlyList<(Stream Stream, string FileName)> files, string user, string? notes, CancellationToken ct = default)
     {
-        var result = MpMapsImporter.Read(file);
+        if (files.Count is < 1 or > 2) throw new InvalidOperationException("Upload 1 file (CU + CS) atau 2 file (line CU dan line CS).");
+        var parts = files.Select(f => (f.FileName, MpMapsImporter.Read(f.Stream))).ToList();
+        var result = DatasetBuilder.Merge(parts);
+
+        var names = files.Select(f => Path.GetFileNameWithoutExtension(f.FileName)).ToList();
         var ds = new Dataset
         {
-            Name = Path.GetFileNameWithoutExtension(fileName),
-            FileName = fileName,
+            Name = Trim(string.Join(" + ", names), 200),
+            FileName = Trim(string.Join(" + ", files.Select(f => f.FileName)), 600),
             FileHash = result.FileHash,
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
             UploadedBy = user,
@@ -42,15 +52,62 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
             Rows = result.HasErrors ? [] : result.Rows,
             Issues = result.Issues,
             ModelCount = result.Rows.Select(r => r.ModelCode).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
-            RowCount = result.Rows.Count
+            RowCount = result.Rows.Count,
+            Source = Dataset.SourceUpload,
+            FileCount = files.Count,
+            Lines = DatasetBuilder.LinesOf(result.Rows)
         };
 
         if (await db.Datasets.AnyAsync(d => d.FileHash == ds.FileHash && !d.HasErrors, ct))
             ds.Issues.Add(new DatasetIssue { Severity = "Info", Code = "SAME_FILE", Message = "File yang sama persis sudah pernah di-upload." });
 
-        // Data valid langsung jadi data dasar aktif.
+        await SaveAsActiveAsync(ds, activate: !ds.HasErrors, ct);
+        return ds;
+    }
+
+    /// <summary>Hasil simulasi tersimpan dijadikan data dasar baru (langsung aktif).</summary>
+    public async Task<Dataset> CreateFromRunAsync(int runId, string user, CancellationToken ct = default)
+    {
+        var run = await db.SimulationRuns.AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId, ct)
+                  ?? throw new KeyNotFoundException("Log simulasi tidak ditemukan.");
+        var source = await GetAsync(run.DatasetId, ct) ?? throw new InvalidOperationException("Data dasar asal simulasi sudah tidak ada.");
+        var p = SimulationService.Normalize(SimulationService.ReadParameters(run));
+        var sim = DatasetBuilder.FromSimulation(source.Rows, source.Months, p);
+
+        var issues = new List<DatasetIssue>
+        {
+            new() { Severity = "Info", Code = "FROM_RUN", Message = $"Dibuat dari simulasi #{run.Number} \"{run.Name}\" (data dasar asal: {source.Dataset.Name}, periode {Fmt.Period(p.MonthStart, p.MonthEnd)})." }
+        };
+        var zero = sim.ZeroQtyWithFixed.Select(r => r.ModelCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (zero.Count > 0)
+            issues.Add(new DatasetIssue { Severity = "Info", Code = "ZERO_QTY", Message = $"{zero.Count} model qty-nya menjadi 0; fixed non-labor tetap dihitung: {string.Join(", ", zero.Take(6))}{(zero.Count > 6 ? ", …" : "")}" });
+
+        var ds = new Dataset
+        {
+            Name = Trim($"Simulasi #{run.Number} · {run.Name}", 200),
+            FileName = $"Dari simulasi #{run.Number}",
+            FileHash = "",
+            Notes = Trim($"Basis: {source.Dataset.Name}", 500),
+            UploadedBy = user,
+            UploadedAt = DateTime.Now,
+            Months = sim.Months,
+            Rows = sim.Rows,
+            Issues = issues,
+            ModelCount = sim.Rows.Select(r => r.ModelCode).Distinct(StringComparer.OrdinalIgnoreCase).Count(),
+            RowCount = sim.Rows.Count,
+            Source = Dataset.SourceSimulation,
+            SourceRunId = run.Id,
+            FileCount = 0,
+            Lines = source.Dataset.Lines is { Length: > 0 } l ? l : DatasetBuilder.LinesOf(sim.Rows)
+        };
+        await SaveAsActiveAsync(ds, activate: true, ct);
+        return ds;
+    }
+
+    private async Task SaveAsActiveAsync(Dataset ds, bool activate, CancellationToken ct)
+    {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if (!ds.HasErrors)
+        if (activate)
         {
             await db.Datasets.Where(d => d.IsActive).ExecuteUpdateAsync(s => s.SetProperty(d => d.IsActive, false), ct);
             ds.IsActive = true;
@@ -59,7 +116,6 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         Invalidate(cache);
-        return ds;
     }
 
     public async Task ActivateAsync(int id, CancellationToken ct = default)
@@ -94,9 +150,9 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
     public async Task<SidebarInfo> SidebarAsync(CancellationToken ct = default)
     {
         if (cache.TryGetValue(SidebarKey, out SidebarInfo? info) && info is not null) return info;
-        var active = await db.Datasets.AsNoTracking().Where(d => d.IsActive).Select(d => new { d.Name, d.UploadedAt }).FirstOrDefaultAsync(ct);
+        var active = await db.Datasets.AsNoTracking().Where(d => d.IsActive).Select(d => new { d.Name, d.UploadedAt, d.Source }).FirstOrDefaultAsync(ct);
         var runs = await db.SimulationRuns.CountAsync(ct);
-        info = new SidebarInfo(active?.Name, active?.UploadedAt, runs);
+        info = new SidebarInfo(active?.Name, active?.UploadedAt, runs, active?.Source);
         cache.Set(SidebarKey, info, TimeSpan.FromMinutes(5));
         return info;
     }
@@ -106,16 +162,17 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
     /// <summary>Memuat dataset (aktif bila id kosong) beserta katalog produk. Dataset aktif di-cache.</summary>
     public async Task<ActiveData?> GetAsync(int? id, CancellationToken ct = default)
     {
-        if (id is null && cache.TryGetValue(ActiveKey, out ActiveData? cached) && cached is not null) return cached;
+        if (cache.TryGetValue(ActiveKey, out ActiveData? cached) && cached is not null && (id is null || cached.Dataset.Id == id)) return cached;
 
         var ds = id is null
             ? await db.Datasets.AsNoTracking().FirstOrDefaultAsync(d => d.IsActive, ct)
             : await db.Datasets.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct);
         if (ds is null) return null;
 
-        var rows = await db.CostRows.AsNoTracking().Where(r => r.DatasetId == ds.Id).OrderBy(r => r.MonthNo).ThenBy(r => r.SourceRow).ToListAsync(ct);
-        var fx = await db.DatasetMonths.AsNoTracking().Where(m => m.DatasetId == ds.Id).ToDictionaryAsync(m => m.MonthNo, m => m.FxBase, ct);
-        var data = new ActiveData(ds, rows, fx, BuildProducts(rows));
+        var rows = await db.CostRows.AsNoTracking().Where(r => r.DatasetId == ds.Id)
+            .OrderBy(r => r.MonthNo).ThenBy(r => r.SourcePart).ThenBy(r => r.SourceRow).ToListAsync(ct);
+        var months = await MonthsAsync(ds.Id, ct);
+        var data = new ActiveData(ds, rows, months.ToDictionary(m => m.MonthNo, m => m.FxBase), months, BuildProducts(rows), BuildModels(rows));
         if (ds.IsActive) cache.Set(ActiveKey, data, TimeSpan.FromHours(6));
         return data;
     }
@@ -139,9 +196,33 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
                 // Qty set dihitung dari unit CU (atau CS bila set hanya punya CS).
                 if (!isSet || r.UnitType == "CU" || (!hasCu && r.UnitType == "CS")) qty[k] += r.Qty;
             }
+            var members = g.Select(r => r.ModelCode).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
             var models = isSet ? string.Join(" + ", g.Select(r => r.UnitType).Where(t => t is "CU" or "CS").Distinct().OrderByDescending(x => x)) : "Model tunggal";
-            list.Add(new ProductInfo(g.Key, isSet ? "Set" : "Model", first.Series, first.Customer, first.Region, models, qty, units, sales));
+            list.Add(new ProductInfo(g.Key, isSet ? "Set" : "Model", first.Series, first.Customer, first.Region, models, qty, units, sales, members));
         }
         return list;
     }
+
+    private static List<ModelInfo> BuildModels(List<CostRow> rows)
+    {
+        var list = new List<ModelInfo>();
+        foreach (var g in rows.Where(r => !r.IsService).GroupBy(r => r.ModelCode, StringComparer.OrdinalIgnoreCase))
+        {
+            var first = g.First();
+            var qty = new double[12];
+            var sales = new double[12];
+            foreach (var r in g)
+            {
+                qty[r.MonthNo - 1] += r.Qty;
+                sales[r.MonthNo - 1] += r.Qty * r.Price / 1e6;
+            }
+            list.Add(new ModelInfo(g.Key, first.UnitType, first.UnitType is "CU" or "CS" ? first.ProductKey : "",
+                first.Series, first.Customer, first.Region, qty, sales));
+        }
+        // Urut per set lalu CU sebelum CS, supaya pasangan unit berdekatan.
+        return list.OrderBy(m => m.SetKey.Length > 0 ? m.SetKey : m.Code, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(m => m.UnitType == "CU" ? 0 : m.UnitType == "CS" ? 1 : 2).ToList();
+    }
+
+    private static string Trim(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
 }

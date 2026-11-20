@@ -1,0 +1,23 @@
+@model LoginViewModel
+@{
+    ViewData["Title"] = "Masuk";
+    Layout = "_AuthLayout";
+}
+<div class="card-head"><div><h2>Masuk</h2><p>Gunakan akun yang dibuat oleh admin.</p></div></div>
+<form class="card-body auth-form" method="post" action="~/masuk" novalidate>
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="ReturnUrl" value="@Model.ReturnUrl" />
+    @if (Model.Error is not null)
+    {
+        <div class="alert alert-err" role="alert">@Icons.Get("alert", 16)<span>@Model.Error</span></div>
+    }
+    <label class="field">Username
+        <input class="input" name="UserName" value="@Model.UserName" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
+    </label>
+    <label class="field">Password
+        <input class="input" name="Password" type="password" autocomplete="current-password" required />
+    </label>
+    <label class="check"><input type="checkbox" name="Remember" value="true" /> Ingat saya di perangkat ini (7 hari)</label>
+    <button class="btn btn-primary btn-block" type="submit">Masuk</button>
+    <p class="small muted">Lupa password? Minta admin mereset password Anda.</p>
+</form>

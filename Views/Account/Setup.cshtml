@@ -1,0 +1,26 @@
+@model SetupViewModel
+@{
+    ViewData["Title"] = "Buat akun admin";
+    Layout = "_AuthLayout";
+}
+<div class="card-head"><div><h2>Buat akun admin pertama</h2><p>Belum ada akun di aplikasi ini. Akun admin dipakai untuk membuat akun Finance.</p></div></div>
+<form class="card-body auth-form" method="post" action="~/setup">
+    @Html.AntiForgeryToken()
+    @if (Model.Error is not null)
+    {
+        <div class="alert alert-err" role="alert">@Icons.Get("alert", 16)<span>@Model.Error</span></div>
+    }
+    <label class="field">Username <span class="field-hint">3–60 karakter: huruf, angka, titik, garis bawah, minus</span>
+        <input class="input" name="UserName" value="@Model.UserName" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="60" pattern="[A-Za-z0-9._\-]+" required autofocus />
+    </label>
+    <label class="field">Nama tampilan
+        <input class="input" name="DisplayName" value="@Model.DisplayName" maxlength="100" placeholder="mis. Admin Finance" />
+    </label>
+    <label class="field">Password <span class="field-hint">Minimal @UserService.MinPasswordLength karakter</span>
+        <input class="input" name="Password" type="password" autocomplete="new-password" minlength="@UserService.MinPasswordLength" required />
+    </label>
+    <label class="field">Ulangi password
+        <input class="input" name="Confirm" type="password" autocomplete="new-password" minlength="@UserService.MinPasswordLength" required />
+    </label>
+    <button class="btn btn-primary btn-block" type="submit">@Icons.Get("shield", 16) Buat admin & masuk</button>
+</form>

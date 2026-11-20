@@ -1,21 +1,34 @@
+using System.Text.Json.Serialization;
 using OperatingProfit.Web.Data;
 
 namespace OperatingProfit.Web.Services;
 
 /// <summary>Perubahan satu produk (set CU+CS atau model tunggal): ΔQty unit per bulan untuk tiap unit, ΔHarga pecahan (0,02 = +2%).</summary>
-public sealed record ProductChange(double DQty, double DPrice);
+public sealed record ProductChange(double DQty, double DPrice)
+{
+    [JsonIgnore] public bool IsZero => DQty == 0 && DPrice == 0;
+}
 
 public sealed class SimulationInput
 {
+    public const string ModeCombined = "gabung";
+    public const string ModeSplit = "pisah";
+
     public int MonthStart { get; set; } = 1;
     public int MonthEnd { get; set; } = 12;
     /// <summary>Kurs simulasi IDR/USD untuk semua bulan di periode. Kosong = kurs dasar.</summary>
     public double? FxGlobal { get; set; }
     /// <summary>Kurs per bulan (indeks 0 = Apr); mengalahkan FxGlobal.</summary>
     public double?[] FxMonth { get; set; } = new double?[12];
+    /// <summary>
+    /// Kunci = kode set (tanpa prefix CU-/CS-, berlaku untuk CU dan CS) atau kode model (CU-…, CS-…, model tunggal).
+    /// Perubahan per model mengalahkan perubahan set.
+    /// </summary>
     public Dictionary<string, ProductChange> Products { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Tampilan editor: gabung (set CU+CS) atau pisah (per unit). Tidak mengubah rumus.</summary>
+    public string Mode { get; set; } = ModeCombined;
 
-    public int ChangedCount => Products.Count(p => p.Value.DQty != 0 || p.Value.DPrice != 0);
+    public int ChangedCount => Products.Count(p => !p.Value.IsZero);
 }
 
 public sealed record Pl(double Qty, double Sales, double Material, double Dse, double Labor, double FixedOther)
@@ -40,9 +53,22 @@ public sealed record ModelLine(string Model, string Product, string Type, string
 {
     public double PriceB => QtyB != 0 ? SalesB * 1e6 / QtyB : 0;
     public double PriceS => QtyS != 0 ? SalesS * 1e6 / QtyS : 0;
+    [JsonIgnore] public double MpB => SalesB - MatB - DseB;
+    [JsonIgnore] public double MpS => SalesS - MatS - DseS;
 }
 
 public sealed record SimulationResult(Pl Base, Pl Sim, Bridge Bridge, List<MonthLine> Months, List<ModelLine> Models);
+
+/// <summary>Nilai per unit (IDR) satu baris setelah simulasi.</summary>
+public readonly record struct RowSim(double Qty, double Price, double MatUsd, double Material)
+{
+    /// <summary>OP total baris (IDR) dengan fixed non-labor tetap sebesar <paramref name="fixedTotal"/>.</summary>
+    public double Op(CostRow r, double fixedTotal) => Qty * (Price - Material - r.Dse - r.Labor) - fixedTotal;
+}
+
+/// <summary>Satu kandidat rekomendasi: dampak bila skenario diterapkan ke produk ini saja (Juta IDR).</summary>
+public sealed record Recommendation(string Key, string Type, string Series, string Customer, string Region,
+    double DeltaOp, double DeltaSales, double DeltaQty, double OpNow, double OpAfter, bool HasChange);
 
 /// <summary>
 /// Rumus identik dengan kolom Q–AQ sheet Data workbook Simulasi_Operating_Profit_FY2026 (man rate tetap, fixed non-labor tetap):
@@ -61,7 +87,30 @@ public static class SimulationEngine
         return p.FxGlobal is > 0 ? p.FxGlobal.Value : fxBase;
     }
 
-    public static SimulationResult Run(IReadOnlyList<CostRow> rows, IReadOnlyDictionary<int, double> fxBase, SimulationInput p)
+    public static bool InPeriod(SimulationInput p, int monthNo) => monthNo >= p.MonthStart && monthNo <= p.MonthEnd;
+
+    /// <summary>Perubahan yang berlaku untuk baris: per model dulu, lalu per set. Sales service tidak pernah diubah.</summary>
+    public static ProductChange? ChangeFor(SimulationInput p, CostRow r)
+    {
+        if (r.IsService) return null;
+        if (p.Products.TryGetValue(r.ModelCode, out var c)) return c;
+        return p.Products.TryGetValue(r.ProductKey, out c) ? c : null;
+    }
+
+    /// <summary>Kunci kandidat produk sesuai mode: gabung = set CU+CS (atau model tunggal), pisah = kode model.</summary>
+    public static string CandidateKey(CostRow r, string? mode) =>
+        string.Equals(mode, SimulationInput.ModeSplit, StringComparison.OrdinalIgnoreCase) ? r.ModelCode : r.ProductKey;
+
+    public static RowSim SimulateRow(CostRow r, ProductChange? ch, double fxBase, double fxSim)
+    {
+        var qty = Math.Max(0, r.Qty + (ch?.DQty ?? 0));
+        var price = r.Price * (1 + (ch?.DPrice ?? 0));
+        var matUsd = fxBase != 0 ? r.MatUsd * fxSim / fxBase : r.MatUsd;
+        var material = r.Material + (matUsd - r.MatUsd) + (price - r.Price) * r.ImportRatio;
+        return new RowSim(qty, price, matUsd, material);
+    }
+
+    private static (double[] FxB, double[] FxS, bool[] InPeriod) Months(IReadOnlyDictionary<int, double> fxBase, SimulationInput p)
     {
         var fxB = new double[12];
         var fxS = new double[12];
@@ -70,8 +119,14 @@ public static class SimulationEngine
         {
             fxB[k] = fxBase.TryGetValue(k + 1, out var f) ? f : 0;
             fxS[k] = FxUsed(p, k + 1, fxB[k]);
-            inPeriod[k] = k + 1 >= p.MonthStart && k + 1 <= p.MonthEnd;
+            inPeriod[k] = InPeriod(p, k + 1);
         }
+        return (fxB, fxS, inPeriod);
+    }
+
+    public static SimulationResult Run(IReadOnlyList<CostRow> rows, IReadOnlyDictionary<int, double> fxBase, SimulationInput p)
+    {
+        var (fxB, fxS, inPeriod) = Months(fxBase, p);
 
         double q0 = 0, q1 = 0, s0 = 0, s1 = 0, m0 = 0, m1 = 0, d0 = 0, d1 = 0, l0 = 0, l1 = 0, f0 = 0;
         double eVol = 0, ePrice = 0, eImp = 0, eFx = 0;
@@ -82,41 +137,37 @@ public static class SimulationEngine
         {
             var k = r.MonthNo - 1;
             if (k is < 0 or > 11) continue;
-            ProductChange? ch = null;
-            if (inPeriod[k] && !r.IsService) p.Products.TryGetValue(r.ProductKey, out ch);
+            var ch = inPeriod[k] ? ChangeFor(p, r) : null;
 
             var qty = r.Qty;
-            var qtySim = Math.Max(0, qty + (ch?.DQty ?? 0));
-            var priceSim = r.Price * (1 + (ch?.DPrice ?? 0));
-            var matUsdSim = fxB[k] != 0 ? r.MatUsd * fxS[k] / fxB[k] : r.MatUsd;
-            var materialSim = r.Material + (matUsdSim - r.MatUsd) + (priceSim - r.Price) * r.ImportRatio;
+            var sim = SimulateRow(r, ch, fxB[k], fxS[k]);
 
             var sales0 = qty * r.Price / M;
-            var sales1 = qtySim * priceSim / M;
+            var sales1 = sim.Qty * sim.Price / M;
             var mat0 = qty * r.Material / M;
-            var mat1 = qtySim * materialSim / M;
+            var mat1 = sim.Qty * sim.Material / M;
             var dse0 = qty * r.Dse / M;
-            var dse1 = qtySim * r.Dse / M;
+            var dse1 = sim.Qty * r.Dse / M;
             var lab0 = qty * r.Labor / M;
-            var lab1 = qtySim * r.Labor / M;
-            var fix = qty * r.FixedOther / M;           // fixed non-labor tetap
+            var lab1 = sim.Qty * r.Labor / M;
+            var fix = r.FixedTotal / M;                  // fixed non-labor tetap
             var op0 = sales0 - mat0 - dse0 - lab0 - fix;
             var op1 = sales1 - mat1 - dse1 - lab1 - fix;
 
-            months[k, 0] += qty; months[k, 1] += qtySim; months[k, 2] += sales0; months[k, 3] += sales1; months[k, 4] += op0; months[k, 5] += op1;
+            months[k, 0] += qty; months[k, 1] += sim.Qty; months[k, 2] += sales0; months[k, 3] += sales1; months[k, 4] += op0; months[k, 5] += op1;
             if (!inPeriod[k]) continue;
 
-            q0 += qty; q1 += qtySim; s0 += sales0; s1 += sales1; m0 += mat0; m1 += mat1; d0 += dse0; d1 += dse1; l0 += lab0; l1 += lab1; f0 += fix;
-            eVol += (qtySim - qty) * (r.Price - r.Material - r.Dse - r.Labor) / M;
-            ePrice += qtySim * (priceSim - r.Price) / M;
-            eImp += -qtySim * (priceSim - r.Price) * r.ImportRatio / M;
-            eFx += -qtySim * (matUsdSim - r.MatUsd) / M;
+            q0 += qty; q1 += sim.Qty; s0 += sales0; s1 += sales1; m0 += mat0; m1 += mat1; d0 += dse0; d1 += dse1; l0 += lab0; l1 += lab1; f0 += fix;
+            eVol += (sim.Qty - qty) * (r.Price - r.Material - r.Dse - r.Labor) / M;
+            ePrice += sim.Qty * (sim.Price - r.Price) / M;
+            eImp += -sim.Qty * (sim.Price - r.Price) * r.ImportRatio / M;
+            eFx += -sim.Qty * (sim.MatUsd - r.MatUsd) / M;
 
             if (!models.TryGetValue(r.ModelCode, out var mv)) models[r.ModelCode] = mv = (r, new double[14]);
             var v = mv.V;
-            v[0] += qty; v[1] += qtySim; v[2] += sales0; v[3] += sales1; v[4] += mat0; v[5] += mat1; v[6] += dse0; v[7] += dse1;
+            v[0] += qty; v[1] += sim.Qty; v[2] += sales0; v[3] += sales1; v[4] += mat0; v[5] += mat1; v[6] += dse0; v[7] += dse1;
             v[8] += lab0 + fix; v[9] += lab1 + fix; v[10] += op0; v[11] += op1;
-            if (ch is not null && (ch.DQty != 0 || ch.DPrice != 0)) v[12] = 1;
+            if (ch is { IsZero: false }) v[12] = 1;
         }
 
         var monthLines = Enumerable.Range(0, 12).Select(k => new MonthLine(k + 1, inPeriod[k], fxB[k], fxS[k],
@@ -130,5 +181,51 @@ public static class SimulationEngine
 
         return new SimulationResult(new Pl(q0, s0, m0, d0, l0, f0), new Pl(q1, s1, m1, d1, l1, f0),
             new Bridge(eVol, ePrice, eImp, eFx), monthLines, modelLines);
+    }
+
+    /// <summary>
+    /// Uji satu skenario (ΔQty, ΔHarga) ke setiap produk satu per satu, di atas simulasi yang sedang diisi.
+    /// OP adalah jumlah per baris, jadi dampak tiap produk bisa dihitung terpisah dalam satu kali lewat data.
+    /// Skenario menggantikan perubahan yang sudah diisi pada produk itu (termasuk perubahan per unit di dalam set).
+    /// </summary>
+    public static List<Recommendation> Recommend(IReadOnlyList<CostRow> rows, IReadOnlyDictionary<int, double> fxBase,
+        SimulationInput p, ProductChange scenario, ISet<string>? onlyKeys = null)
+    {
+        var (fxB, fxS, inPeriod) = Months(fxBase, p);
+        var acc = new Dictionary<string, (CostRow First, double[] V, bool Changed)>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var r in rows)
+        {
+            var k = r.MonthNo - 1;
+            if (k is < 0 or > 11 || !inPeriod[k] || r.IsService) continue;
+            var key = CandidateKey(r, p.Mode);
+            if (onlyKeys is not null && !onlyKeys.Contains(key)) continue;
+
+            var cur = ChangeFor(p, r);
+            var now = SimulateRow(r, cur, fxB[k], fxS[k]);
+            var next = SimulateRow(r, scenario, fxB[k], fxS[k]);
+
+            if (!acc.TryGetValue(key, out var a)) acc[key] = a = (r, new double[5], false);
+            var v = a.V;
+            v[0] += (next.Op(r, r.FixedTotal) - now.Op(r, r.FixedTotal)) / M;
+            v[1] += (next.Qty * next.Price - now.Qty * now.Price) / M;
+            v[2] += next.Qty - now.Qty;
+            v[3] += now.Op(r, r.FixedTotal) / M;
+            v[4] += next.Op(r, r.FixedTotal) / M;
+            if (cur is { IsZero: false } && !a.Changed) acc[key] = a with { Changed = true };
+        }
+
+        return acc
+            .Select(x =>
+            {
+                var f = x.Value.First;
+                var type = string.Equals(p.Mode, SimulationInput.ModeSplit, StringComparison.OrdinalIgnoreCase)
+                    ? f.UnitType : f.UnitType is "CU" or "CS" ? "Set" : "Model";
+                var v = x.Value.V;
+                return new Recommendation(x.Key, type, f.Series, f.Customer, f.Region, v[0], v[1], v[2], v[3], v[4], x.Value.Changed);
+            })
+            .OrderByDescending(x => x.DeltaOp)
+            .ThenBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 }

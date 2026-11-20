@@ -37,13 +37,42 @@ public class SimulasiController(DatasetService datasets, SimulationService sims)
         });
     }
 
+    /// <summary>Uji satu skenario qty/harga ke setiap produk dan urutkan dari kenaikan OP terbesar.</summary>
+    [HttpPost("/simulasi/rekomendasi")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Rekomendasi([FromBody] RecommendRequest req, CancellationToken ct)
+    {
+        var dQty = Math.Round(req.DQty);
+        var dPrice = req.DPrice;
+        if (!double.IsFinite(dQty) || !double.IsFinite(dPrice) || dPrice <= -1)
+            return BadRequest(new { error = "Skenario tidak valid: perubahan harga harus lebih besar dari -100%." });
+        // Tanpa kunci produk, skenario 0/0 tidak berarti apa-apa. Untuk satu baris yang disesuaikan user,
+        // 0/0 boleh: artinya dampak menghapus perubahan produk itu.
+        if (dQty == 0 && dPrice == 0 && req.Keys is not { Count: > 0 })
+            return BadRequest(new { error = "Isi perubahan qty atau harga untuk skenario." });
+
+        var list = await sims.RecommendAsync(req.Input ?? new SimulationInput(), new ProductChange(dQty, dPrice), req.Keys, ct);
+        if (list is null) return BadRequest(new { error = "Belum ada data dasar aktif." });
+        var positive = list.Count(x => x.DeltaOp > 0.05);
+        return Json(new
+        {
+            total = list.Count,
+            positive,
+            items = list.Take(Math.Clamp(req.Top, 1, 100_000)).Select(x => new
+            {
+                key = x.Key, type = x.Type, series = x.Series, customer = x.Customer,
+                dOp = x.DeltaOp, dSales = x.DeltaSales, dQty = x.DeltaQty, opNow = x.OpNow, opAfter = x.OpAfter, hasChange = x.HasChange
+            })
+        });
+    }
+
     [HttpPost("/simulasi/generate")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Generate([FromBody] GenerateRequest req, CancellationToken ct)
     {
         try
         {
-            var run = await sims.GenerateAsync(req.Input ?? new SimulationInput(), req.Name, req.Notes, UserName(), ct);
+            var run = await sims.GenerateAsync(req.Input ?? new SimulationInput(), req.Name, req.Notes, User.DisplayName(), User.UserId(), ct);
             return Json(new { id = run.Id, url = Url.Action("Index", "Perbandingan", new { id = run.Id }) });
         }
         catch (InvalidOperationException ex)
@@ -53,8 +82,6 @@ public class SimulasiController(DatasetService datasets, SimulationService sims)
     }
 
     private static object Summary(Pl p) => new { p.Qty, p.Sales, p.Material, p.Dse, p.MarginalProfit, p.Op, p.OpPct };
-
-    private string UserName() => User.Identity?.IsAuthenticated == true ? User.Identity.Name! : Environment.UserName;
 }
 
 public sealed class GenerateRequest
@@ -62,4 +89,13 @@ public sealed class GenerateRequest
     public SimulationInput? Input { get; set; }
     public string? Name { get; set; }
     public string? Notes { get; set; }
+}
+
+public sealed class RecommendRequest
+{
+    public SimulationInput? Input { get; set; }
+    public double DQty { get; set; }
+    public double DPrice { get; set; }
+    public List<string>? Keys { get; set; }
+    public int Top { get; set; } = 10;
 }

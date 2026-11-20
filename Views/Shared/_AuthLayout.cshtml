@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] · Operating Profit</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="~/css/app.css" asp-append-version="true" />
+    <link rel="icon" href="~/favicon.ico" />
+</head>
+<body class="auth-body">
+<main class="auth-shell">
+    <div class="auth-brand">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <div>
+            <div class="auth-brand-name">Panasonic · Operating Profit</div>
+            <div class="auth-brand-sub">BU Air Conditioner · FY2026</div>
+        </div>
+    </div>
+    <section class="card auth-card">
+        @RenderBody()
+    </section>
+    <p class="auth-foot">Panasonic Manufacturing Indonesia · akses khusus pengguna terdaftar</p>
+</main>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

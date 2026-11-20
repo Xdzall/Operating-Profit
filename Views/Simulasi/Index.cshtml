@@ -22,16 +22,18 @@
     var payload = new
     {
         datasetId = d.Dataset.Id,
-        urls = new { preview = Url.Content("~/simulasi/preview"), generate = Url.Content("~/simulasi/generate") },
+        urls = new { preview = Url.Content("~/simulasi/preview"), generate = Url.Content("~/simulasi/generate"), recommend = Url.Content("~/simulasi/rekomendasi") },
         months = Enumerable.Range(1, 12).Select(n => new { no = n, name = Fmt.Month(n), fx = d.FxBase.GetValueOrDefault(n) }),
-        products = d.Products.Select(p => new { k = p.Key, t = p.Type, s = p.Series, c = p.Customer, r = p.Region, m = p.Models, q = p.QtyMonth, u = p.UnitsMonth, sa = p.SalesMonth }),
+        products = d.Products.Select(p => new { k = p.Key, t = p.Type, s = p.Series, c = p.Customer, r = p.Region, m = p.Models, q = p.QtyMonth, u = p.UnitsMonth, sa = p.SalesMonth, mem = p.Members }),
+        models = d.Models.Select(m => new { k = m.Code, t = m.UnitType, set = m.SetKey, s = m.Series, c = m.Customer, r = m.Region, q = m.QtyMonth, sa = m.SalesMonth }),
         initial = Model.Initial is null ? null : new
         {
             monthStart = Model.Initial.MonthStart,
             monthEnd = Model.Initial.MonthEnd,
             fxGlobal = Model.Initial.FxGlobal,
             fxMonth = Model.Initial.FxMonth,
-            products = Model.Initial.Products.ToDictionary(x => x.Key, x => new { dQty = x.Value.DQty, dPrice = x.Value.DPrice })
+            products = Model.Initial.Products.ToDictionary(x => x.Key, x => new { dQty = x.Value.DQty, dPrice = x.Value.DPrice }),
+            mode = Model.Initial.Mode
         },
         fromRun = Model.FromRun is null ? null : new { id = Model.FromRun.Id, name = Model.FromRun.Name }
     };
@@ -94,12 +96,35 @@
             <div class="card-head">
                 <div>
                     <h2><span class="step-number">2</span> Qty & harga</h2>
-                    <p>Isi perubahan qty per bulan atau harga dalam persen.</p>
+                    <p>Isi perubahan qty per bulan atau harga dalam persen. Nilai negatif mengurangi, positif menambah.</p>
                 </div>
                 <div class="actions">
+                    <div class="view-toggle" role="group" aria-label="Tampilan CU dan CS">
+                        <button type="button" data-mode="gabung" aria-pressed="true">@Icons.Get("merge", 14) Gabung CU+CS</button>
+                        <button type="button" data-mode="pisah" aria-pressed="false">@Icons.Get("split", 14) Pisah per unit</button>
+                    </div>
                     <span class="pill pill-info" id="changedPill">0 model diubah</span>
                     <button class="btn btn-outline btn-sm" type="button" id="resetProducts">@Icons.Get("reset", 14) Reset</button>
                 </div>
+            </div>
+            <div class="sim-mode-bar">
+                <div class="view-toggle sim-toggle" role="group" aria-label="Cara simulasi">
+                    <button type="button" data-sim="manual" aria-pressed="true">@Icons.Get("sliders", 14) Tanpa rekomendasi</button>
+                    <button type="button" data-sim="rekomendasi" aria-pressed="false">@Icons.Get("target", 14) Dengan rekomendasi</button>
+                </div>
+                <span class="small muted" id="simModeHint">Isi qty dan harga per model secara bebas.</span>
+            </div>
+            <div class="rec-panel hidden" id="recPanel">
+                <div class="rec-fields">
+                    <label class="field">Skenario uji · qty <span class="field-hint">± unit / bulan</span>
+                        <span class="sign-input"><button type="button" class="sign-btn" data-sign-for="recQty" title="Balik tanda (+/−)" aria-label="Balik tanda qty skenario uji">±</button><input class="input num" id="recQty" type="number" step="1" placeholder="±0" inputmode="numeric" /></span>
+                    </label>
+                    <label class="field">Skenario uji · harga <span class="field-hint">± %</span>
+                        <span class="sign-input"><button type="button" class="sign-btn" data-sign-for="recPrice" title="Balik tanda (+/−)" aria-label="Balik tanda harga skenario uji">±</button><span class="suffix" data-suffix="%"><input class="input num" id="recPrice" type="number" step="0.1" min="-99.9" placeholder="±0" /></span></span>
+                    </label>
+                </div>
+                <p class="small muted rec-help">Skenario uji hanya untuk mengurutkan model dari yang paling menguntungkan. Angka simulasi tetap Anda isi bebas per model di tabel (qty dan persen naik/turun).</p>
+                <div class="rec-best hidden" id="recBest" aria-live="polite"></div>
             </div>
             <div class="editor-filters" id="filters">
                 <div class="search-row">
@@ -110,48 +135,72 @@
                 <details class="disclosure filter-disclosure">
                     <summary>Filter produk <span class="disclosure-meta" id="activeFilters"></span></summary>
                     <div class="filter-options">
+                        <label class="field">Unit<select class="input" id="funit"><option value="">Semua unit</option><option value="CU">CU</option><option value="CS">CS</option><option value="Lain">Model tunggal</option></select></label>
                         <label class="field">Series<select class="input" id="fseries"><option value="">Semua series</option>@foreach (var s in series) { <option>@s</option> }</select></label>
                         <label class="field">Customer<select class="input" id="fcustomer"><option value="">Semua customer</option>@foreach (var s in customers) { <option>@s</option> }</select></label>
                         <label class="field">Region<select class="input" id="fregion"><option value="">Semua region</option>@foreach (var s in regions) { <option>@s</option> }</select></label>
                     </div>
                 </details>
             </div>
-            <details class="disclosure bulk-disclosure">
-                <summary>Ubah sekaligus</summary>
-                <div class="bulk-fields">
-                    <label class="field">Qty / bulan<span class="suffix" data-suffix="unit"><input class="input num" id="bulkQty" type="number" step="1" placeholder="0" /></span></label>
-                    <label class="field">Harga<span class="suffix" data-suffix="%"><input class="input num" id="bulkPrice" type="number" min="-99.9" step="0.1" placeholder="0" /></span></label>
-                    <button class="btn btn-outline" type="button" id="bulkApply">Terapkan ke hasil filter</button>
-                </div>
-                <p class="bulk-feedback" id="bulkFeedback" role="status"></p>
-            </details>
             <div class="table-toolbar">
-                <span class="small muted" role="status"><b id="filteredCount">0</b> dari @d.Products.Count produk</span>
+                <span class="small muted" role="status"><b id="filteredCount">0</b> dari <span id="totalCount">@d.Products.Count</span> <span id="countLabel">produk</span></span>
                 <label class="check small"><input type="checkbox" id="showProductDetails" /> Detail dasar</label>
                 <span class="changed-legend">Baris diubah</span>
             </div>
-            <div class="table-wrap tall" tabindex="0" role="region" aria-label="Tabel qty dan harga produk, dapat digulir">
+            <div class="table-wrap tall" id="manualWrap" tabindex="0" role="region" aria-label="Tabel qty dan harga produk, dapat digulir">
                 <table class="tbl simplified-editor" id="productTable">
                     <caption class="sr-only">Data dasar dan perubahan simulasi per model. Kolom ubah qty dan ubah harga dapat diedit.</caption>
                     <thead>
-                    <tr>
-                        <th>Model / set</th>
-                        <th class="product-detail">Kelompok</th>
-                        <th class="num product-base">Qty dasar<small>unit / periode</small></th>
-                        <th class="num product-detail">Sales dasar<small>juta IDR</small></th>
-                        <th class="num product-base">Harga dasar<small>IDR / unit</small></th>
-                        <th class="num bl editable-col">Ubah qty<small>unit / bulan</small></th>
-                        <th class="num editable-col">Ubah harga<small>% dari dasar</small></th>
-                        <th class="num product-base">Harga simulasi<small>IDR / unit</small></th>
-                        <th><span class="sr-only">Reset</span></th>
+                    <tr class="grp-head">
+                        <th rowspan="2" id="colModel">Model / set</th>
+                        <th rowspan="2" class="product-detail">Kelompok</th>
+                        <th colspan="3" class="grp bl">Qty <small>unit · per periode</small></th>
+                        <th colspan="3" class="grp bl">Harga <small>IDR / unit</small></th>
+                        <th rowspan="2" class="num product-detail bl">Sales dasar<small>juta IDR</small></th>
+                        <th rowspan="2"><span class="sr-only">Reset</span></th>
+                    </tr>
+                    <tr class="sub-head">
+                        <th class="num product-base bl">Dasar</th>
+                        <th class="num editable-col">Ubah<small>± unit / bulan</small></th>
+                        <th class="num product-base">Simulasi</th>
+                        <th class="num product-base bl">Dasar</th>
+                        <th class="num editable-col">Ubah<small>± % dari dasar</small></th>
+                        <th class="num product-base">Simulasi</th>
                     </tr>
                     </thead>
                     <tbody id="productBody"></tbody>
                 </table>
             </div>
+            <div class="table-wrap tall hidden" id="recWrap" tabindex="0" role="region" aria-label="Model paling profit, qty dan harga dapat diedit">
+                <table class="tbl" id="recTable">
+                    <caption class="sr-only">Model diurutkan dari potensi kenaikan laba terbesar. Kolom ubah qty dan ubah harga dapat diedit.</caption>
+                    <thead>
+                    <tr class="grp-head">
+                        <th rowspan="2" class="num">#</th>
+                        <th rowspan="2">Model / set</th>
+                        <th colspan="2" class="grp bl">Qty</th>
+                        <th colspan="2" class="grp bl">Harga</th>
+                        <th colspan="2" class="grp bl">Laba operasional <small>juta IDR</small></th>
+                        <th rowspan="2"><span class="sr-only">Reset</span></th>
+                    </tr>
+                    <tr class="sub-head">
+                        <th class="num bl">Dasar<small>unit / periode</small></th>
+                        <th class="num editable-col">Ubah<small>± unit / bulan</small></th>
+                        <th class="num bl">Dasar<small>IDR / unit</small></th>
+                        <th class="num editable-col">Ubah<small>± % dari dasar</small></th>
+                        <th class="num bl" id="recPotHead">Potensi skenario<small>Δ OP</small></th>
+                        <th class="num">Hasil input Anda<small>Δ OP</small></th>
+                    </tr>
+                    </thead>
+                    <tbody id="recBody"></tbody>
+                </table>
+            </div>
+            <div class="rec-foot hidden" id="recFoot">
+                <span class="small muted" id="recStatus" role="status">Isi skenario uji untuk mengurutkan model.</span>
+            </div>
             <details class="disclosure calculation-help">
                 <summary>Cara penghitungan</summary>
-                <p class="detail-help">Qty dan sales dasar dijumlahkan sesuai periode. Perubahan qty berlaku setiap bulan; pada set, jumlah ditambahkan ke CU dan CS. Perubahan harga dihitung dari harga dasar.</p>
+                <p class="detail-help">Qty dan sales dasar dijumlahkan sesuai periode. Perubahan qty berlaku setiap bulan dan bisa negatif (qty tidak turun di bawah 0). Mode gabung: perubahan set ditambahkan ke CU dan CS sekaligus, qty set dihitung dari unit CU. Mode pisah: CU dan CS diubah sendiri-sendiri; perubahan per unit mengalahkan perubahan set. Perubahan harga dihitung dari harga dasar dan bisa negatif (lebih dari -100%).</p>
             </details>
         </section>
     </div>

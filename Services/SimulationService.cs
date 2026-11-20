@@ -15,11 +15,13 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
         p.MonthEnd = Math.Clamp(p.MonthEnd, p.MonthStart, 12);
         if (p.FxGlobal is <= 0) p.FxGlobal = null;
         var fx = new double?[12];
-        for (var i = 0; i < 12; i++) fx[i] = p.FxMonth.ElementAtOrDefault(i) is > 0 and var v ? v : null;
+        for (var i = 0; i < 12; i++) fx[i] = (p.FxMonth ?? []).ElementAtOrDefault(i) is > 0 and var v ? v : null;
         p.FxMonth = fx;
+        p.Mode = string.Equals(p.Mode, SimulationInput.ModeSplit, StringComparison.OrdinalIgnoreCase) ? SimulationInput.ModeSplit : SimulationInput.ModeCombined;
         p.Products = (p.Products ?? [])
-            .Where(x => x.Value is not null && (x.Value.DQty != 0 || x.Value.DPrice != 0) && x.Value.DPrice > -1)
-            .ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
+            .Where(x => !string.IsNullOrWhiteSpace(x.Key) && x.Value is not null && !x.Value.IsZero && x.Value.DPrice > -1
+                        && double.IsFinite(x.Value.DQty) && double.IsFinite(x.Value.DPrice))
+            .ToDictionary(x => x.Key.Trim(), x => x.Value with { DQty = Math.Round(x.Value.DQty) }, StringComparer.OrdinalIgnoreCase);
         return p;
     }
 
@@ -29,7 +31,16 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
         return data is null ? null : SimulationEngine.Run(data.Rows, data.FxBase, Normalize(p));
     }
 
-    public async Task<SimulationRun> GenerateAsync(SimulationInput p, string? name, string? notes, string user, CancellationToken ct = default)
+    /// <summary>Uji skenario ke setiap produk data dasar aktif; null bila belum ada data aktif.</summary>
+    public async Task<List<Recommendation>?> RecommendAsync(SimulationInput p, ProductChange scenario, IEnumerable<string>? keys, CancellationToken ct = default)
+    {
+        var data = await datasets.GetActiveAsync(ct);
+        if (data is null) return null;
+        var only = keys?.Where(k => !string.IsNullOrWhiteSpace(k)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return SimulationEngine.Recommend(data.Rows, data.FxBase, Normalize(p), scenario, only is { Count: > 0 } ? only : null);
+    }
+
+    public async Task<SimulationRun> GenerateAsync(SimulationInput p, string? name, string? notes, string user, int? userId, CancellationToken ct = default)
     {
         var data = await datasets.GetActiveAsync(ct) ?? throw new InvalidOperationException("Belum ada data dasar aktif. Upload data dasar terlebih dahulu.");
         Normalize(p);
@@ -45,6 +56,7 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
             Name = string.IsNullOrWhiteSpace(name) ? $"Simulasi #{number}" : name.Trim(),
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
             CreatedBy = user,
+            CreatedById = userId,
             CreatedAt = DateTime.Now,
             MonthStart = p.MonthStart,
             MonthEnd = p.MonthEnd,
@@ -63,12 +75,45 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
         return run;
     }
 
+    /// <summary>Workbook MP Maps berisi data sesudah simulasi untuk satu log.</summary>
+    public async Task<(byte[] Content, string FileName)?> ExportAsync(int runId, CancellationToken ct = default)
+    {
+        var run = await GetAsync(runId, ct);
+        if (run is null) return null;
+        var source = await datasets.GetAsync(run.DatasetId, ct) ?? throw new InvalidOperationException("Data dasar asal simulasi sudah tidak ada.");
+        var p = Normalize(ReadParameters(run));
+        var sim = DatasetBuilder.FromSimulation(source.Rows, source.Months, p);
+
+        var fx = p.FxGlobal is > 0 ? Fmt.Int(p.FxGlobal.Value) : "Kurs dasar";
+        var fxMonths = string.Join(", ", p.FxMonth.Select((v, i) => v is > 0 ? $"{Fmt.Month(i + 1)} {Fmt.Int(v.Value)}" : null).Where(x => x is not null));
+        var info = new List<(string, string)>
+        {
+            ("Simulasi", $"#{run.Number} · {run.Name}"),
+            ("Catatan", run.Notes ?? "-"),
+            ("Dibuat", $"{Fmt.Date(run.CreatedAt)} oleh {run.CreatedBy}"),
+            ("Data dasar asal", source.Dataset.Name),
+            ("Periode simulasi", Fmt.Period(p.MonthStart, p.MonthEnd)),
+            ("Kurs simulasi", fx + (fxMonths.Length > 0 ? $" · per bulan: {fxMonths}" : "")),
+            ("OP sebelum (Juta IDR)", Fmt.Mn(run.OpBase)),
+            ("OP sesudah (Juta IDR)", Fmt.Mn(run.OpSim)),
+            ("Diunduh", Fmt.Date(DateTime.Now)),
+            ("", ""),
+            ("Perubahan model/set", "Δ qty per bulan · Δ harga")
+        };
+        info.AddRange(p.Products.OrderBy(x => x.Key).Select(x => (x.Key, $"{Fmt.DeltaInt(x.Value.DQty)} unit/bulan · {Fmt.DeltaPct(x.Value.DPrice, 1)}")));
+
+        var bytes = MpMapsExporter.Write(sim, $"MP Maps Simulasi #{run.Number} {run.Name}", info);
+        var safe = string.Concat(run.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
+        if (safe.Length > 80) safe = safe[..80];
+        return (bytes, $"MP Maps Simulasi #{run.Number} - {safe}.xlsx");
+    }
+
     public Task<List<SimulationRun>> ListAsync(CancellationToken ct = default) =>
         db.SimulationRuns.AsNoTracking().Include(r => r.Dataset)
             .OrderByDescending(r => r.CreatedAt)
             .Select(r => new SimulationRun
             {
-                Id = r.Id, Number = r.Number, Name = r.Name, Notes = r.Notes, CreatedAt = r.CreatedAt, CreatedBy = r.CreatedBy,
+                Id = r.Id, Number = r.Number, Name = r.Name, Notes = r.Notes, CreatedAt = r.CreatedAt, CreatedBy = r.CreatedBy, CreatedById = r.CreatedById,
                 DatasetId = r.DatasetId, Dataset = r.Dataset, MonthStart = r.MonthStart, MonthEnd = r.MonthEnd, FxGlobal = r.FxGlobal,
                 ChangedProducts = r.ChangedProducts, SalesBase = r.SalesBase, SalesSim = r.SalesSim, OpBase = r.OpBase, OpSim = r.OpSim
             })
@@ -96,6 +141,8 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
     {
         var p = JsonSerializer.Deserialize<SimulationInput>(run.ParametersJson, Json) ?? new SimulationInput();
         p.Products = new Dictionary<string, ProductChange>(p.Products ?? [], StringComparer.OrdinalIgnoreCase);
+        p.FxMonth ??= new double?[12];
+        p.Mode ??= SimulationInput.ModeCombined;
         return p;
     }
 

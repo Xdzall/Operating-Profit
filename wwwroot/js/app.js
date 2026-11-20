@@ -97,17 +97,19 @@
       const customer = bar.querySelector('[data-f=customer]')?.value || '';
       const region = bar.querySelector('[data-f=region]')?.value || '';
       const onlyChanged = bar.querySelector('[data-f=changed]')?.checked;
+      const unit = bar.querySelector('[data-f=unit]')?.value || '';
       let n = 0;
       rows.forEach(r => {
         const ok = (!q || r.dataset.search.includes(q)) && (!series || r.dataset.series === series)
           && (!customer || r.dataset.customer === customer) && (!region || r.dataset.region === region)
-          && (!onlyChanged || r.dataset.changed === '1');
+          && (!onlyChanged || r.dataset.changed === '1') && (!unit || (r.dataset.unit || '').split(' ').includes(unit));
         r.classList.toggle('hidden', !ok);
-        if (ok) n++;
+        // Baris di tbody yang sedang disembunyikan (mis. tampilan gabung/pisah lain) tidak ikut dihitung.
+        if (ok && !r.parentElement.classList.contains('hidden')) n++;
       });
       if (counter) counter.textContent = n.toLocaleString('id-ID');
       table.querySelector('.empty-row')?.classList.toggle('hidden', n > 0);
-      const active = [series, customer, region, onlyChanged].filter(Boolean).length;
+      const active = [series, customer, region, onlyChanged, unit].filter(Boolean).length;
       const badge = bar.querySelector('[data-filter-active]');
       if (badge) badge.textContent = active ? active + ' aktif' : '';
       const reset = bar.querySelector('[data-filter-reset]');
@@ -130,7 +132,7 @@
   // diblokir di webview (mis. VS Code Simple Browser) atau bila pengguna pernah memilih
   // "jangan tampilkan dialog lagi", sehingga form batal terkirim tanpa pesan apa pun.
   let confirmDialog = null;
-  const askConfirm = (message, onYes) => {
+  const askConfirm = (message, onYes, title, yesLabel) => {
     if (!confirmDialog) {
       confirmDialog = document.createElement('dialog');
       confirmDialog.className = 'modal';
@@ -146,7 +148,9 @@
       confirmDialog.querySelector('[data-confirm-no]').addEventListener('click', () => confirmDialog.close());
     }
     confirmDialog.querySelector('#confirmText').textContent = message;
+    confirmDialog.querySelector('#confirmTitle').textContent = title || 'Konfirmasi hapus';
     const yes = confirmDialog.querySelector('[data-confirm-yes]');
+    yes.textContent = yesLabel || 'Hapus';
     yes.onclick = () => { confirmDialog.close(); onYes(); };
     if (typeof confirmDialog.showModal === 'function') {
       confirmDialog.showModal();
@@ -162,6 +166,13 @@
       f.dataset.confirmed = '1';
       f.querySelectorAll('button[type=submit]').forEach(b => b.disabled = true);
       HTMLFormElement.prototype.submit.call(f);
-    });
+    }, f.dataset.confirmTitle, f.dataset.confirmYes);
   }));
+
+  // Menu akun: tutup saat klik di luar atau Escape.
+  const userMenu = document.querySelector('.user-menu');
+  if (userMenu) {
+    document.addEventListener('click', e => { if (userMenu.open && !userMenu.contains(e.target)) userMenu.open = false; });
+    userMenu.addEventListener('keydown', e => { if (e.key === 'Escape') { userMenu.open = false; userMenu.querySelector('summary').focus(); } });
+  }
 })();

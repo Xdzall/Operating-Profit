@@ -26,6 +26,40 @@ public sealed class DataViewModel
     public Dataset? Active { get; set; }
     public Dataset? Focus { get; set; }
     public List<DatasetMonth> ActiveMonths { get; set; } = [];
+    public List<SimulationRun> Runs { get; set; } = [];
+}
+
+public sealed class UsersViewModel
+{
+    public List<AppUser> Users { get; set; } = [];
+    public int CurrentUserId { get; set; }
+}
+
+public sealed class LoginViewModel
+{
+    public string? UserName { get; set; }
+    public string? Password { get; set; }
+    public bool Remember { get; set; }
+    public string? ReturnUrl { get; set; }
+    public string? Error { get; set; }
+}
+
+public sealed class SetupViewModel
+{
+    public string? UserName { get; set; }
+    public string? DisplayName { get; set; }
+    public string? Password { get; set; }
+    public string? Confirm { get; set; }
+    public string? Error { get; set; }
+}
+
+public sealed class PasswordViewModel
+{
+    public string? Current { get; set; }
+    public string? Next { get; set; }
+    public string? Confirm { get; set; }
+    public bool Forced { get; set; }
+    public string? Error { get; set; }
 }
 
 public sealed class PageHeader
