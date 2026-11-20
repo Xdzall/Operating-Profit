@@ -8,6 +8,7 @@
     <!-- IIS: hosting in-process (butuh ASP.NET Core Hosting Bundle .NET 10 di server) -->
     <AspNetCoreHostingModel>InProcess</AspNetCoreHostingModel>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;node_modules/**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>

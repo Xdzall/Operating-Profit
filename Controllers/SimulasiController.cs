@@ -15,9 +15,15 @@ public class SimulasiController(DatasetService datasets, SimulationService sims)
         var vm = new EditorViewModel { Data = data };
         if (dari is int runId && await sims.GetAsync(runId, ct) is { } run)
         {
+            if (data?.Dataset.Id != run.DatasetId)
+            {
+                TempData["Error"] = "Data dasar aktif berbeda dari simulasi ini. Aktifkan kembali data dasar asal di halaman Data dasar sebelum mengedit ulang.";
+                return RedirectToAction("Index", "Perbandingan", new { id = run.Id });
+            }
             vm.FromRun = run;
             vm.Initial = SimulationService.ReadParameters(run);
         }
+        else if (dari is not null) return NotFound();
         return View(vm);
     }
 

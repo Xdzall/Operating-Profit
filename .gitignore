@@ -5,6 +5,9 @@
 # Generated preview builds
 artifacts/**/preview-build/
 artifacts/**/visual-build/
+artifacts/**/build/
+artifacts/**/node_modules/
+artifacts/**/dotnet-tests/
 
 # Local configuration
 appsettings.Development.json

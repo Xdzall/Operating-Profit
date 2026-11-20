@@ -53,19 +53,28 @@
     boxes.forEach(b => b.addEventListener('change', apply));
     all.addEventListener('change', () => { boxes.forEach(b => b.checked = all.checked); apply(); });
     document.addEventListener('click', e => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+    menu.addEventListener('keydown', e => { if (e.key === 'Escape') { menu.open = false; menu.querySelector('summary').focus(); } });
     apply();
   });
   const boxes = Array.from(document.querySelectorAll('input[data-log]'));
   const btn = document.getElementById('btnCompareLogs');
+  const clear = document.getElementById('clearLogSelection');
   if (!btn) return;
   const update = () => {
     const n = boxes.filter(b => b.checked).length;
+    boxes.forEach(b => {
+      b.disabled = n >= 6 && !b.checked;
+      b.closest('tr')?.classList.toggle('is-selected', b.checked);
+    });
+    if (clear) clear.disabled = n === 0;
     btn.disabled = n < 2 || n > 6;
     btn.querySelector('[data-compare-label]').textContent = n >= 2 ? 'Bandingkan ' + n + ' simulasi' : 'Bandingkan terpilih';
     document.getElementById('logSelectionStatus').textContent = n > 6 ? n + ' dipilih. Kurangi pilihan hingga maksimal 6 simulasi.'
-      : n < 2 ? n + ' dipilih. Pilih minimal 2 dan maksimal 6 simulasi.' : n + ' simulasi dipilih. Siap dibandingkan.';
+      : n < 2 ? n + ' dipilih. Pilih minimal 2 dan maksimal 6 simulasi.' : n === 6 ? '6 simulasi dipilih (maksimal). Hapus salah satu pilihan untuk mengganti.' : n + ' simulasi dipilih. Siap dibandingkan.';
   };
   boxes.forEach(b => b.addEventListener('change', update));
+  clear?.addEventListener('click', () => { boxes.forEach(b => b.checked = false); update(); boxes.find(b => !b.closest('tr').classList.contains('hidden'))?.focus(); });
+  window.addEventListener('pageshow', update);
   btn.addEventListener('click', () => {
     if (btn.disabled) return;
     const url = new URL(location.href);

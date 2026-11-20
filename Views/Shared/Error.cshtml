@@ -3,15 +3,22 @@
     var (title, subtitle, heading) = code switch
     {
         404 => ("Halaman tidak ditemukan", "Alamat yang dibuka tidak ada.", "404 · Tidak ditemukan"),
-        403 => ("Akses ditolak", "Halaman ini hanya untuk admin.", "403 · Akses ditolak"),
+        403 => ("Akses ditolak", "Akun Anda belum memiliki akses ke halaman ini.", "403 · Akses ditolak"),
+        401 => ("Sesi berakhir", "Masuk kembali untuk melanjutkan.", "401 · Sesi berakhir"),
+        413 => ("File terlalu besar", "Pilih maksimal dua file Excel, masing-masing hingga 60 MB.", "413 · File terlalu besar"),
         _ => ("Terjadi kesalahan", "Permintaan tidak bisa diproses. Coba lagi atau hubungi admin aplikasi.", $"{code} · Kesalahan server")
     };
     ViewData["Title"] = title;
     ViewData["Subtitle"] = subtitle;
 }
-<div class="card empty">
+<div class="card empty error-card">
     @Icons.Get(code == 404 ? "search" : code == 403 ? "shield" : "alert", 32)
     <h2>@heading</h2>
     <p>@(code == 403 ? "Minta admin bila Anda membutuhkan akses ini." : "Kembali ke halaman utama untuk melanjutkan simulasi.")</p>
-    <a class="btn btn-primary" href="~/">Ke editor simulasi</a>
+    <div class="row error-actions">
+        @if (code == 401) { <a class="btn btn-primary" href="~/masuk">Masuk kembali</a> }
+        else if (code == 413) { <a class="btn btn-primary" href="~/data">Pilih file lain</a> }
+        else { <a class="btn btn-primary" href="~/">Ke editor simulasi</a> }
+        <a class="btn btn-outline" href="~/data">Data dasar</a>
+    </div>
 </div>

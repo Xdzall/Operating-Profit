@@ -50,7 +50,7 @@
             <a class="nav-item @(nav == "editor" ? "active" : "")" aria-label="Simulasi" title="Simulasi" aria-current="@(nav == "editor" ? "page" : null)" href="~/simulasi">@Icons.Get("sliders") <span>Simulasi</span></a>
             <a class="nav-item @(nav == "compare" ? "active" : "")" aria-label="Perbandingan" title="Perbandingan" aria-current="@(nav == "compare" ? "page" : null)" href="~/perbandingan">@Icons.Get("compare") <span>Perbandingan</span>
                 @if (side.RunCount > 0) { <span class="nav-badge">@side.RunCount</span> }</a>
-            <a class="nav-item @(nav == "data" ? "active" : "")" aria-label="Data dasar" title="Data dasar" aria-current="@(nav == "data" ? "page" : null)" href="~/data">@Icons.Get("upload") <span>Data dasar</span></a>
+            <a class="nav-item @(nav == "data" ? "active" : "")" aria-label="Data dasar" title="Data dasar" aria-current="@(nav == "data" ? "page" : null)" href="~/data">@Icons.Get("database") <span>Data dasar</span></a>
             @if (isAdmin)
             {
                 <div class="nav-section">Admin</div>
@@ -93,13 +93,13 @@
                             <span class="avatar">@(initials.Length > 0 ? initials : "U")</span>
                             <span class="user-text"><b>@shortUser</b><small>@User.RoleName() · @User.LoginName()</small></span>
                         </summary>
-                        <div class="user-dropdown" role="menu">
+                        <div class="user-dropdown">
                             <div class="user-dropdown-head"><b>@shortUser</b><span class="pill @(isAdmin ? "pill-info" : "pill-gray")">@User.RoleName()</span></div>
-                            <a role="menuitem" href="~/akun/password">@Icons.Get("key", 15) Ganti password</a>
-                            @if (isAdmin) { <a role="menuitem" href="~/pengguna">@Icons.Get("users", 15) Kelola pengguna</a> }
+                            <a href="~/akun/password">@Icons.Get("key", 15) Ganti password</a>
+                            @if (isAdmin) { <a href="~/pengguna">@Icons.Get("users", 15) Kelola pengguna</a> }
                             <form method="post" action="~/keluar">
                                 @Html.AntiForgeryToken()
-                                <button type="submit" role="menuitem">@Icons.Get("logout", 15) Keluar</button>
+                                <button type="submit">@Icons.Get("logout", 15) Keluar</button>
                             </form>
                         </div>
                     </details>

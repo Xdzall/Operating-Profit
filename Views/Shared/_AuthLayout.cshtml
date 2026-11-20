@@ -12,18 +12,33 @@
 </head>
 <body class="auth-body">
 <main class="auth-shell">
-    <div class="auth-brand">
-        <span class="brand-mark" aria-hidden="true">P</span>
-        <div>
-            <div class="auth-brand-name">Panasonic · Operating Profit</div>
-            <div class="auth-brand-sub">BU Air Conditioner · FY2026</div>
+    <aside class="auth-aside" aria-label="Tentang aplikasi">
+        <div class="auth-brand">
+            <span class="brand-mark" aria-hidden="true">P</span>
+            <div>
+                <div class="auth-brand-name">Panasonic</div>
+                <div class="auth-brand-sub">Operating Profit</div>
+            </div>
         </div>
-    </div>
+        <div class="org-card">
+            <div class="org-title">BU Air Conditioner</div>
+            <div class="org-sub">FY2026 · Apr–Mar</div>
+        </div>
+        <p class="auth-lead">Simulasi laba operasional dari data MP Maps.</p>
+        <p>Ubah kurs, qty, dan harga per model, lihat dampaknya ke laba, lalu simpan dan bandingkan hasilnya.</p>
+        <ul class="auth-points">
+            <li>@Icons.Get("sliders", 15) <span>Simulasi per set CU+CS atau per unit, dengan rekomendasi model paling profit.</span></li>
+            <li>@Icons.Get("compare", 15) <span>Bandingkan sebelum dan sesudah, lalu unduh sebagai Excel MP Maps.</span></li>
+            <li>@Icons.Get("database", 15) <span>Data dasar dari upload MP Maps atau dari hasil simulasi.</span></li>
+        </ul>
+        <div class="side-foot"><span class="dot-live"></span> Simulasi OP <span class="ver">v1.0</span></div>
+    </aside>
     <section class="card auth-card">
         @RenderBody()
     </section>
     <p class="auth-foot">Panasonic Manufacturing Indonesia · akses khusus pengguna terdaftar</p>
 </main>
+<script src="~/js/app.js" asp-append-version="true"></script>
 @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

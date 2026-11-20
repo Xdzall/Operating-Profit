@@ -22,6 +22,7 @@
     var payload = new
     {
         datasetId = d.Dataset.Id,
+        userId = User.UserId(),
         urls = new { preview = Url.Content("~/simulasi/preview"), generate = Url.Content("~/simulasi/generate"), recommend = Url.Content("~/simulasi/rekomendasi") },
         months = Enumerable.Range(1, 12).Select(n => new { no = n, name = Fmt.Month(n), fx = d.FxBase.GetValueOrDefault(n) }),
         products = d.Products.Select(p => new { k = p.Key, t = p.Type, s = p.Series, c = p.Customer, r = p.Region, m = p.Models, q = p.QtyMonth, u = p.UnitsMonth, sa = p.SalesMonth, mem = p.Members }),
@@ -57,6 +58,10 @@
     </ol>
     <span class="pill pill-gray" id="workflowChanges">Belum ada perubahan</span>
 </div>
+<div class="compact-result" aria-label="Ringkasan laba simulasi">
+    <div><span class="small muted">Laba operasional · Juta IDR</span><strong id="compactOp">–</strong><span class="small muted" id="compactStatus">Menunggu hitungan…</span></div>
+    <a class="btn btn-outline btn-sm" href="#summary">Lihat hasil</a>
+</div>
 <div class="grid-2 editor-grid" id="editor">
     <div class="stack">
         <section class="card period-card" id="periodSection">
@@ -80,7 +85,7 @@
                         </select>
                     </label>
                     <label class="field">Kurs USD (IDR / USD)
-                        <input class="input num" id="fxGlobal" type="number" min="0" step="1" placeholder="Pakai kurs dasar" inputmode="numeric" aria-describedby="fxHint" />
+                        <input class="input num" id="fxGlobal" type="number" min="1" step="1" placeholder="Pakai kurs dasar" inputmode="numeric" aria-label="Kurs USD" aria-describedby="fxHint inputMessage" />
                         <span class="field-hint" id="fxHint">Kosong = kurs dasar masing-masing bulan.</span>
                     </label>
                 </div>
@@ -99,20 +104,25 @@
                     <p>Isi perubahan qty per bulan atau harga dalam persen. Nilai negatif mengurangi, positif menambah.</p>
                 </div>
                 <div class="actions">
-                    <div class="view-toggle" role="group" aria-label="Tampilan CU dan CS">
-                        <button type="button" data-mode="gabung" aria-pressed="true">@Icons.Get("merge", 14) Gabung CU+CS</button>
-                        <button type="button" data-mode="pisah" aria-pressed="false">@Icons.Get("split", 14) Pisah per unit</button>
-                    </div>
                     <span class="pill pill-info" id="changedPill">0 model diubah</span>
                     <button class="btn btn-outline btn-sm" type="button" id="resetProducts">@Icons.Get("reset", 14) Reset</button>
                 </div>
             </div>
             <div class="sim-mode-bar">
+                <span class="control-label">Cara simulasi</span>
                 <div class="view-toggle sim-toggle" role="group" aria-label="Cara simulasi">
                     <button type="button" data-sim="manual" aria-pressed="true">@Icons.Get("sliders", 14) Tanpa rekomendasi</button>
                     <button type="button" data-sim="rekomendasi" aria-pressed="false">@Icons.Get("target", 14) Dengan rekomendasi</button>
                 </div>
                 <span class="small muted" id="simModeHint">Isi qty dan harga per model secara bebas.</span>
+            </div>
+            <div class="product-view-bar">
+                <span class="control-label">Tampilan produk</span>
+                <div class="view-toggle" role="group" aria-label="Tampilan CU dan CS">
+                    <button type="button" data-mode="gabung" aria-pressed="true">@Icons.Get("merge", 14) Gabung CU+CS</button>
+                    <button type="button" data-mode="pisah" aria-pressed="false">@Icons.Get("split", 14) Pisah per unit</button>
+                </div>
+                <span class="small muted">Gabung untuk mengubah satu set, pisah untuk mengubah CU dan CS sendiri.</span>
             </div>
             <div class="rec-panel hidden" id="recPanel">
                 <div class="rec-fields">
@@ -120,7 +130,7 @@
                         <span class="sign-input"><button type="button" class="sign-btn" data-sign-for="recQty" title="Balik tanda (+/−)" aria-label="Balik tanda qty skenario uji">±</button><input class="input num" id="recQty" type="number" step="1" placeholder="±0" inputmode="numeric" /></span>
                     </label>
                     <label class="field">Skenario uji · harga <span class="field-hint">± %</span>
-                        <span class="sign-input"><button type="button" class="sign-btn" data-sign-for="recPrice" title="Balik tanda (+/−)" aria-label="Balik tanda harga skenario uji">±</button><span class="suffix" data-suffix="%"><input class="input num" id="recPrice" type="number" step="0.1" min="-99.9" placeholder="±0" /></span></span>
+                        <span class="sign-input"><button type="button" class="sign-btn" data-sign-for="recPrice" title="Balik tanda (+/−)" aria-label="Balik tanda harga skenario uji">±</button><span class="suffix" data-suffix="%"><input class="input num" id="recPrice" type="number" step="any" placeholder="±0" /></span></span>
                     </label>
                 </div>
                 <p class="small muted rec-help">Skenario uji hanya untuk mengurutkan model dari yang paling menguntungkan. Angka simulasi tetap Anda isi bebas per model di tabel (qty dan persen naik/turun).</p>
@@ -197,6 +207,7 @@
             </div>
             <div class="rec-foot hidden" id="recFoot">
                 <span class="small muted" id="recStatus" role="status">Isi skenario uji untuk mengurutkan model.</span>
+                <button class="btn btn-outline btn-sm hidden" type="button" id="retryRank">Coba urutkan lagi</button>
             </div>
             <details class="disclosure calculation-help">
                 <summary>Cara penghitungan</summary>
@@ -214,6 +225,8 @@
             <span class="side-note"><span class="status-dot" aria-hidden="true"></span><span id="previewStatus" role="status">Dihitung otomatis</span></span>
         </div>
         <div class="card-body summary-body">
+            <div class="alert alert-err hidden" id="inputMessage" role="alert"></div>
+            <div class="draft-status hidden" id="draftStatus" role="status"></div>
             <div class="summary-big" id="sumBig">
                 <span class="lbl">Laba operasional</span>
                 <span class="small muted" id="sumPeriod">Periode Apr–Mar</span>
@@ -238,6 +251,7 @@
                 </div>
             </details>
             <div class="summary-actions">
+                <button class="btn btn-outline btn-block hidden" type="button" id="retryPreview">@Icons.Get("reset", 16) Coba hitung lagi</button>
                 <p class="small muted" id="needModel" aria-live="polite">Ubah qty atau harga satu model untuk menyimpan.</p>
                 <button class="btn btn-primary btn-block" type="button" id="btnGenerate" aria-describedby="needModel" disabled>@Icons.Get("compare", 16) Simpan & bandingkan</button>
                 <button class="btn btn-outline btn-block" type="button" id="btnResetAll">Reset semua</button>

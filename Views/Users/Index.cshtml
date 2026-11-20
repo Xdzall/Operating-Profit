@@ -5,7 +5,15 @@
     ViewData["Nav"] = "users";
     var credential = (TempData["Credential"] as string)?.Split('\n');
     var formRole = TempData["FormRole"] as string ?? AppUser.RoleFinance;
+    var activeUsers = Model.Users.Count(u => u.IsActive);
 }
+
+<section class="card account-overview" aria-label="Ringkasan pengguna">
+    <div><span class="muted small">Total akun</span><b>@Model.Users.Count</b></div>
+    <div><span class="muted small">Aktif</span><b>@activeUsers</b></div>
+    <div><span class="muted small">Nonaktif</span><b>@(Model.Users.Count - activeUsers)</b></div>
+    <p class="small muted">Kelola akses dan password pengguna dari satu tempat.</p>
+</section>
 
 @if (credential is { Length: 4 })
 {
@@ -17,7 +25,8 @@
             <div class="kv"><span>Username</span><b>@credential[0]</b></div>
             <div class="kv"><span>Password sementara</span><b class="mono" id="tempPassword">@credential[1]</b></div>
             <div class="kv"><span>Peran</span><b>@credential[3]</b></div>
-            <button class="btn btn-outline btn-sm" type="button" data-copy="Username: @credential[0]&#10;Password: @credential[1]">@Icons.Get("copy", 14) <span data-copy-label>Salin username & password</span></button>
+            <button class="btn btn-outline btn-sm" type="button" data-copy="Username: @credential[0]&#10;Password: @credential[1]" aria-describedby="copyStatus">@Icons.Get("copy", 14) <span data-copy-label>Salin username & password</span></button>
+            <p class="small muted" id="copyStatus" role="status"></p>
         </div>
     </section>
 }
@@ -40,7 +49,7 @@
                 </select>
             </label>
             <label class="field">Password awal <span class="field-hint">Opsional · kosong = dibuat otomatis</span>
-                <input class="input" name="password" type="text" autocomplete="off" minlength="@UserService.MinPasswordLength" maxlength="128" placeholder="Dibuat otomatis" />
+                <input class="input" name="password" type="password" autocomplete="new-password" minlength="@UserService.MinPasswordLength" maxlength="128" placeholder="Dibuat otomatis" />
             </label>
             <button class="btn btn-primary" type="submit">@Icons.Get("plus", 16) Buat akun</button>
         </form>
@@ -61,6 +70,13 @@
 
     <section class="card">
         <div class="card-head"><div><h2>Daftar akun</h2><p>Reset password, ubah peran, atau nonaktifkan akun.</p></div><div class="actions"><span class="pill pill-gray">@Model.Users.Count akun</span></div></div>
+        <div class="list-filters" data-filter-for="userTable">
+            <label class="field list-search">Cari akun<input class="input" type="search" data-f="q" placeholder="Nama atau username" /></label>
+            <label class="field">Peran<select class="input" data-f="role"><option value="">Semua peran</option><option value="Admin">Admin</option><option value="Finance">Finance</option></select></label>
+            <label class="field">Status<select class="input" data-f="status"><option value="">Semua status</option><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option><option value="terkunci">Terkunci</option><option value="sementara">Password sementara</option></select></label>
+            <button class="btn btn-outline" type="button" data-filter-reset>Reset filter</button>
+            <p class="small muted list-count" role="status"><b data-count-for="userTable">@Model.Users.Count</b> akun ditampilkan <span data-filter-active></span></p>
+        </div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Daftar akun, geser untuk kolom lainnya">
             <table class="tbl identity-table" id="userTable">
                 <thead><tr><th>Akun</th><th>Peran</th><th>Status</th><th>Login terakhir</th><th><span class="sr-only">Tindakan</span></th></tr></thead>
@@ -69,7 +85,7 @@
                 {
                     var self = u.Id == Model.CurrentUserId;
                     var locked = u.LockoutEnd is { } l && l > DateTime.Now;
-                    <tr class="@(self ? "is-changed" : "")">
+                    <tr data-row data-search="@((u.DisplayName + " " + u.UserName).ToLowerInvariant())" data-role="@u.Role" data-status="@(!u.IsActive ? "nonaktif" : locked ? "terkunci" : u.MustChangePassword ? "sementara" : "aktif")" class="@(self ? "is-changed" : "")">
                         <td><div class="cell-main">@u.DisplayName @if (self) { <span class="tag">Anda</span> }</div><div class="cell-sub">@u.UserName · dibuat @Fmt.Date(u.CreatedAt)@(string.IsNullOrEmpty(u.CreatedBy) ? "" : " oleh " + u.CreatedBy)</div></td>
                         <td>
                             @if (self)
@@ -78,12 +94,13 @@
                             }
                             else
                             {
-                                <form class="inline" method="post" action="~/pengguna/@u.Id/peran">
+                                <form class="role-form" method="post" action="~/pengguna/@u.Id/peran" data-confirm="Simpan perubahan peran @u.UserName? Sesi pengguna ini akan berakhir." data-confirm-title="Ubah peran pengguna" data-confirm-yes="Simpan peran">
                                     @Html.AntiForgeryToken()
-                                    <select class="input sm role-select" name="role" aria-label="Peran @u.UserName" data-autosubmit>
+                                    <select class="input sm role-select" name="role" aria-label="Peran @u.UserName" data-role-original="@u.Role">
                                         <option value="@AppUser.RoleFinance" selected="@(u.Role == AppUser.RoleFinance)">Finance</option>
                                         <option value="@AppUser.RoleAdmin" selected="@(u.Role == AppUser.RoleAdmin)">Admin</option>
                                     </select>
+                                    <button class="btn btn-outline btn-sm" type="submit" data-role-save disabled aria-label="Simpan peran @u.UserName">Simpan</button>
                                 </form>
                             }
                         </td>
@@ -101,7 +118,7 @@
                                     @Html.AntiForgeryToken()
                                     <button class="btn btn-outline btn-sm" type="submit">@Icons.Get("key", 14) Reset password</button>
                                 </form>
-                                <form class="inline" method="post" action="~/pengguna/@u.Id/status">
+                                <form class="inline" method="post" action="~/pengguna/@u.Id/status" data-confirm="@(u.IsActive ? $"Nonaktifkan {u.UserName}? Pengguna ini tidak bisa masuk dan sesi aktifnya akan berakhir." : $"Aktifkan kembali {u.UserName}?")" data-confirm-title="@(u.IsActive ? "Nonaktifkan akun" : "Aktifkan akun")" data-confirm-yes="@(u.IsActive ? "Nonaktifkan" : "Aktifkan")">
                                     @Html.AntiForgeryToken()
                                     <input type="hidden" name="active" value="@(u.IsActive ? "false" : "true")" />
                                     <button class="btn btn-outline btn-sm" type="submit">@(u.IsActive ? "Nonaktifkan" : "Aktifkan")</button>
@@ -118,6 +135,7 @@
                         </td>
                     </tr>
                 }
+                <tr class="empty-row hidden"><td colspan="5">Tidak ada akun yang cocok. Ubah pencarian atau reset filter.</td></tr>
                 </tbody>
             </table>
         </div>
@@ -125,11 +143,5 @@
 </div>
 
 @section Scripts {
-    <script>
-        document.querySelectorAll('[data-autosubmit]').forEach(s => s.addEventListener('change', () => s.form.submit()));
-        document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
-            try { await navigator.clipboard.writeText(b.dataset.copy); b.querySelector('[data-copy-label]').textContent = 'Tersalin'; }
-            catch (e) { const r = document.createRange(); r.selectNodeContents(document.getElementById('tempPassword')); getSelection().removeAllRanges(); getSelection().addRange(r); }
-        }));
-    </script>
+    <script src="~/js/users.js" asp-append-version="true"></script>
 }

@@ -4,7 +4,7 @@
     Layout = "_AuthLayout";
 }
 <div class="card-head"><div><h2>Masuk</h2><p>Gunakan akun yang dibuat oleh admin.</p></div></div>
-<form class="card-body auth-form" method="post" action="~/masuk" novalidate>
+<form class="card-body auth-form" method="post" action="~/masuk">
     @Html.AntiForgeryToken()
     <input type="hidden" name="ReturnUrl" value="@Model.ReturnUrl" />
     @if (Model.Error is not null)
@@ -17,7 +17,7 @@
     <label class="field">Password
         <input class="input" name="Password" type="password" autocomplete="current-password" required />
     </label>
-    <label class="check"><input type="checkbox" name="Remember" value="true" /> Ingat saya di perangkat ini (7 hari)</label>
-    <button class="btn btn-primary btn-block" type="submit">Masuk</button>
+    <label class="check"><input type="checkbox" name="Remember" value="true" checked="@Model.Remember" /> Ingat saya di perangkat ini (7 hari)</label>
+    <button class="btn btn-primary btn-block" type="submit" data-busy-label="Sedang masuk…">Masuk</button>
     <p class="small muted">Lupa password? Minta admin mereset password Anda.</p>
 </form>

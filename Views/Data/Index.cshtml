@@ -35,7 +35,10 @@
             <label class="field">Catatan (opsional)
                 <input class="input" name="notes" maxlength="500" placeholder="mis. Forecast MM Nov 2026" />
             </label>
-            <button class="btn btn-primary" type="submit" id="uploadBtn">@Icons.Get("upload", 16) <span data-upload-label>Upload & validasi</span></button>
+            <div class="row upload-actions">
+                <button class="btn btn-primary" type="submit" id="uploadBtn" aria-describedby="uploadStatus">@Icons.Get("upload", 16) <span data-upload-label>Upload & validasi</span></button>
+                <button class="btn btn-outline" type="button" id="clearFiles" disabled>Kosongkan pilihan</button>
+            </div>
             <p class="small muted" id="uploadStatus" role="status">File yang valid langsung menjadi data aktif.</p>
             <details class="disclosure upload-help">
                 <summary>Ketentuan file</summary>
@@ -52,7 +55,7 @@
         }
         else
         {
-            <form class="card-body auth-form" method="post" action="~/data/dari-simulasi">
+            <form class="card-body auth-form" method="post" action="~/data/dari-simulasi" data-confirm="Jadikan simulasi yang dipilih sebagai data dasar aktif? Simulasi berikutnya akan memakai hasil ini. Data dasar sebelumnya tetap tersimpan." data-confirm-title="Jadikan data dasar" data-confirm-yes="Jadikan data dasar">
                 @Html.AntiForgeryToken()
                 <label class="field">Simulasi
                     <select class="input" name="runId" required>
@@ -123,15 +126,15 @@
             </div>
         </div>
         <div class="card-body validation-issues">
-            @if (focus.Issues.Count == 0)
+            @if (focus.Issues.Count == 0 && !focus.HasErrors && focus.Source != Dataset.SourceSimulation)
             {
                 <div class="alert alert-ok">@Icons.Get("check", 16)<span>Total setiap bulan cocok dengan baris Total MP Maps. Data lolos validasi.</span></div>
             }
-            else if (errs == 0 && warns == 0 && focus.Source == Dataset.SourceSimulation)
+            else if (errs == 0 && warns == 0 && !focus.HasErrors && focus.Source == Dataset.SourceSimulation)
             {
                 <div class="alert alert-ok">@Icons.Get("check", 16)<span>Data dibuat langsung dari hasil simulasi, tanpa validasi file.</span></div>
             }
-            @if (errs > 0) { <p class="small muted">Perbaiki error pada file sumber, lalu upload ulang. File ini belum bisa dipakai untuk simulasi.</p> }
+            @if (errs > 0 || focus.HasErrors) { <p class="small muted">Perbaiki error pada file sumber, lalu upload ulang. File ini belum bisa dipakai untuk simulasi.</p> }
             @foreach (var i in focus.Issues.OrderBy(i => i.Severity == "Error" ? 0 : i.Severity == "Warning" ? 1 : 2).ThenBy(i => i.MonthNo))
             {
                 var cls = i.Severity == "Error" ? "alert-err" : i.Severity == "Warning" ? "alert-warn" : "alert-info";
@@ -145,7 +148,11 @@
     <div class="card-head"><div><h2>Riwayat data dasar</h2><p>Upload dan hasil simulasi. Aktifkan salah satu untuk dijadikan dasar perbandingan.</p></div><div class="actions"><span class="pill pill-gray">@Model.Datasets.Count data</span></div></div>
     <div class="editor-filters history-filters" data-filter-for="datasetTable">
         <div class="search-row"><div class="input-wrap">@Icons.Get("search", 15)<input class="input" data-f="q" aria-label="Cari file pada riwayat upload" placeholder="Cari nama file atau catatan…" /></div><button class="btn btn-outline clear-filters" type="button" data-filter-reset>Reset filter</button></div>
-        <p class="small muted history-count"><b data-count-for="datasetTable" aria-live="polite">@Model.Datasets.Count</b> file ditampilkan</p>
+        <div class="list-filter-options">
+            <label class="field">Status<select class="input" data-f="status"><option value="">Semua status</option><option value="aktif">Aktif</option><option value="nonaktif">Tidak aktif</option><option value="error">Gagal validasi</option></select></label>
+            <label class="field">Sumber<select class="input" data-f="source"><option value="">Semua sumber</option><option value="Upload">Upload</option><option value="Simulasi">Simulasi</option></select></label>
+        </div>
+        <p class="small muted history-count" role="status"><b data-count-for="datasetTable">@Model.Datasets.Count</b> data ditampilkan <span data-filter-active></span></p>
     </div>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Riwayat upload, geser untuk kolom lainnya">
         <table class="tbl identity-table" id="datasetTable">
@@ -158,7 +165,7 @@
             @foreach (var ds in Model.Datasets)
             {
                 var fromSim = ds.Source == Dataset.SourceSimulation;
-                <tr data-row data-search="@((ds.Name + " " + ds.FileName + " " + ds.Notes + " " + ds.Source).ToLowerInvariant())" class="@(focus?.Id == ds.Id ? "is-changed" : "")">
+                <tr data-row data-search="@((ds.Name + " " + ds.FileName + " " + ds.Notes + " " + ds.Source).ToLowerInvariant())" data-status="@(ds.IsActive ? "aktif" : ds.HasErrors ? "error" : "nonaktif")" data-source="@ds.Source" class="@(focus?.Id == ds.Id ? "is-changed" : "")">
                     <td><a class="cell-main" href="~/data?id=@ds.Id#validation">@ds.Name</a><div class="cell-sub">@ds.FileName</div></td>
                     <td class="nowrap">
                         @if (fromSim)
@@ -182,7 +189,7 @@
                     <td class="nowrap" style="text-align:right">
                         @if (!ds.IsActive && !ds.HasErrors)
                         {
-                            <form class="inline" method="post" action="~/data/@ds.Id/aktifkan">
+                            <form class="inline" method="post" action="~/data/@ds.Id/aktifkan" data-confirm="Aktifkan @ds.Name? Simulasi berikutnya akan memakai data ini. Data sebelumnya tetap tersimpan." data-confirm-title="Ganti data dasar aktif" data-confirm-yes="Aktifkan">
                                 @Html.AntiForgeryToken()
                                 <button class="btn btn-outline btn-sm" type="submit">Aktifkan</button>
                             </form>

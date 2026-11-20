@@ -415,11 +415,16 @@ else
     {
         var cmp = Model.Compared;
         var bestOp = cmp.Max(c => c.Result.Sim.Op);
+        var comparable = cmp.Select(c => (c.Run.DatasetId, c.Run.MonthStart, c.Run.MonthEnd)).Distinct().Count() == 1;
         <section class="card">
             <div class="card-head">
                 <div><h2>Perbandingan @cmp.Count log simulasi</h2><p>Juta IDR. Kolom hijau = OP sesudah tertinggi.</p></div>
                 <div class="actions"><a class="btn btn-outline btn-sm" href="~/perbandingan/@(run?.Id)?tab=log">@Icons.Get("x", 14) Tutup perbandingan</a></div>
             </div>
+            @if (!comparable)
+            {
+                <div class="card-body"><div class="alert alert-warn" role="status">@Icons.Get("info", 16)<span>Data dasar atau periode berbeda. Nilai OP tertinggi belum tentu menunjukkan skenario terbaik; periksa sumber dan periode setiap simulasi.</span></div></div>
+            }
             <div class="table-wrap" tabindex="0" role="region" aria-label="Tabel perbandingan">
                 <table class="tbl">
                     <thead>
@@ -472,8 +477,14 @@ else
         <div class="card-head">
             <div><h2>Riwayat simulasi</h2><p id="logSelectionStatus" aria-live="polite">Pilih 2–6 simulasi untuk dibandingkan.</p></div>
             <div class="actions">
+                <button class="btn btn-outline btn-sm" type="button" id="clearLogSelection" disabled>Hapus pilihan</button>
                 <button class="btn btn-primary btn-sm" type="button" id="btnCompareLogs" aria-describedby="logSelectionStatus" disabled>@Icons.Get("compare", 14) <span data-compare-label>Bandingkan terpilih</span></button>
             </div>
+        </div>
+        <div class="list-filters" data-filter-for="logTable">
+            <label class="field list-search">Cari simulasi<input class="input" type="search" data-f="q" placeholder="Nama, pembuat, data dasar, atau catatan" /></label>
+            <button class="btn btn-outline" type="button" data-filter-reset>Reset filter</button>
+            <p class="small muted list-count" role="status"><b data-count-for="logTable">@Model.Logs.Count</b> simulasi ditampilkan. Pilihan tetap tersimpan saat mencari.</p>
         </div>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Tabel perbandingan">
             <table class="tbl" id="logTable">
@@ -485,7 +496,7 @@ else
                 @foreach (var l in Model.Logs)
                 {
                     var diff = l.OpSim - l.OpBase;
-                    <tr class="@(run?.Id == l.Id ? "is-changed" : "")">
+                    <tr data-row data-search="@((l.Number + " " + l.Name + " " + l.CreatedBy + " " + l.Dataset?.Name + " " + l.Notes).ToLowerInvariant())" class="@(run?.Id == l.Id ? "is-changed" : "")">
                         <td><input type="checkbox" class="check" value="@l.Id" data-log aria-label="Pilih @l.Name" style="width:16px;height:16px;accent-color:var(--primary)"
                                    @(Model.Compared.Any(c => c.Run.Id == l.Id) ? "checked" : "") /></td>
                         <td><a class="cell-main" href="~/perbandingan/@l.Id">#@l.Number · @l.Name</a>
@@ -510,6 +521,7 @@ else
                         </td>
                     </tr>
                 }
+                <tr class="empty-row hidden"><td colspan="10">Tidak ada simulasi yang cocok. Ubah pencarian atau reset filter.</td></tr>
                 </tbody>
             </table>
         </div>

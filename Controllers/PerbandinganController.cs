@@ -12,7 +12,7 @@ public class PerbandinganController(SimulationService sims) : Controller
     {
         var logs = await sims.ListAsync(ct);
         // Tab lama "sebelum"/"sesudah" sekarang menjadi satu tabel berdampingan.
-        var t = tab is "sebelum" or "sesudah" ? "tabel" : tab ?? "ringkasan";
+        var t = tab is "sebelum" or "sesudah" ? "tabel" : tab is "ringkasan" or "tabel" or "log" ? tab : "ringkasan";
         var vm = new CompareViewModel { Logs = logs, Tab = t };
 
         var selectedId = id ?? logs.FirstOrDefault()?.Id;
@@ -22,9 +22,10 @@ public class PerbandinganController(SimulationService sims) : Controller
             vm.Parameters = SimulationService.ReadParameters(run);
             vm.Result = SimulationService.ReadResult(run);
         }
+        else if (id is not null) return NotFound();
 
         var ids = (bandingkan ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
-            .Select(s => int.TryParse(s, out var n) ? n : 0).Where(n => n > 0).Take(6).ToList();
+            .Select(s => int.TryParse(s, out var n) ? n : 0).Where(n => n > 0).Distinct().Take(6).ToList();
         if (ids.Count >= 2)
         {
             vm.Compared = (await sims.GetManyAsync(ids, ct)).Select(r => (r, SimulationService.ReadResult(r))).ToList();

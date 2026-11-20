@@ -7,6 +7,7 @@
   const previewStatus = message => {
     if ($('previewStatus')) $('previewStatus').textContent = message;
     $('summary')?.classList.toggle('preview-error', message.startsWith('Gagal'));
+    if ($('compactStatus')) $('compactStatus').textContent = message;
   };
   const nf0 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
   const nf1 = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -17,7 +18,7 @@
   const toneCls = v => (Math.abs(v) < 0.05 ? 'tone-flat' : v > 0 ? 'tone-up' : 'tone-down');
   const tone = (el, v) => { el.classList.remove('tone-up', 'tone-down', 'tone-flat'); el.classList.add(toneCls(v)); };
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const draftKey = 'op.draft.' + data.datasetId;
+  const draftKey = 'op.draft.' + data.userId + '.' + data.datasetId;
   const SPLIT = 'pisah', COMBINED = 'gabung';
 
   // ---------- Katalog: set (mode gabung) dan unit (mode pisah) ----------
@@ -37,6 +38,7 @@
   // ---------- State ----------
   const blank = () => ({ monthStart: 1, monthEnd: 12, fxGlobal: null, fxMonth: Array(12).fill(null), products: {}, mode: COMBINED, sim: 'manual' });
   let state = blank();
+  let restoredDraft = false;
   if (data.initial) {
     state = {
       monthStart: data.initial.monthStart, monthEnd: data.initial.monthEnd, fxGlobal: data.initial.fxGlobal,
@@ -45,17 +47,35 @@
     };
     Object.entries(data.initial.products || {}).forEach(([k, v]) => state.products[k] = { dQty: v.dQty || 0, dPrice: v.dPrice || 0 });
   } else {
-    try { const saved = JSON.parse(localStorage.getItem('op.draft.' + data.datasetId) || 'null'); if (saved && saved.fxMonth) state = Object.assign(blank(), saved); } catch (e) { }
+    try {
+      const saved = JSON.parse(localStorage.getItem(draftKey) || 'null');
+      if (saved && Array.isArray(saved.fxMonth) && saved.products && typeof saved.products === 'object') {
+        state = Object.assign(blank(), saved);
+        state.monthStart = Math.min(12, Math.max(1, Number(state.monthStart) || 1));
+        state.monthEnd = Math.min(12, Math.max(state.monthStart, Number(state.monthEnd) || 12));
+        state.fxMonth = state.fxMonth.concat(Array(12).fill(null)).slice(0, 12).map(v => Number.isFinite(v) && v > 0 ? v : null);
+        state.fxGlobal = Number.isFinite(state.fxGlobal) && state.fxGlobal > 0 ? state.fxGlobal : null;
+        state.mode = state.mode === SPLIT ? SPLIT : COMBINED;
+        restoredDraft = true;
+      }
+    } catch (e) { }
   }
   // Kunci produk dicocokkan tanpa beda huruf besar/kecil; buang kunci yang tidak ada di data dasar ini.
   const canonical = new Map([...sets, ...units].map(i => [i.k.toUpperCase(), i.k]));
   state.products = Object.fromEntries(Object.entries(state.products)
-    .filter(([k, v]) => validKeys.has(k.toUpperCase()) && v && (v.dQty || v.dPrice))
+    .filter(([k, v]) => validKeys.has(k.toUpperCase()) && v && Number.isFinite(v.dQty) && Number.isFinite(v.dPrice) && v.dPrice > -1 && (v.dQty || v.dPrice))
     .map(([k, v]) => [canonical.get(k.toUpperCase()), v]));
 
   const get = k => state.products[k];
   const same = (a, b) => a && b && (a.dQty || 0) === (b.dQty || 0) && (a.dPrice || 0) === (b.dPrice || 0);
-  const saveDraft = () => { if (data.initial) return; try { localStorage.setItem(draftKey, JSON.stringify(state)); } catch (e) { } };
+  const saveDraft = () => {
+    if (data.initial) return;
+    try {
+      localStorage.setItem(draftKey, JSON.stringify(state));
+      $('draftStatus').textContent = restoredDraft ? 'Draf dipulihkan dari perangkat ini. Perubahan berikutnya tersimpan otomatis.' : 'Draf tersimpan di perangkat ini.';
+    } catch (e) { $('draftStatus').textContent = 'Draf belum tersimpan di perangkat ini. Simpan simulasi sebelum meninggalkan halaman.'; }
+    $('draftStatus').classList.remove('hidden');
+  };
   const changedCount = () => Object.values(state.products).filter(v => v.dQty || v.dPrice).length;
   const inPeriod = i => i + 1 >= state.monthStart && i + 1 <= state.monthEnd;
   const sumPeriod = arr => arr.reduce((a, v, i) => a + (inPeriod(i) ? v : 0), 0);
@@ -85,7 +105,7 @@
     <div class="month" data-i="${i}">
       <div class="month-name">${m.name}</div>
       <div class="month-fx" id="fx-base-${i}">Dasar ${nf0.format(m.fx)}</div>
-      <input class="input" type="number" min="0" step="1" inputmode="numeric" data-fx="${i}" aria-label="Kurs ${m.name}, IDR per USD" aria-describedby="fx-base-${i}" />
+      <input class="input" type="number" min="1" step="1" inputmode="numeric" data-fx="${i}" aria-label="Kurs ${m.name}, IDR per USD" aria-describedby="fx-base-${i}" />
     </div>`).join('');
 
   function renderPeriod() {
@@ -115,9 +135,10 @@
   }
   $('monthStart').addEventListener('change', e => { state.monthStart = +e.target.value; if (state.monthEnd < state.monthStart) state.monthEnd = state.monthStart; changed(true); });
   $('monthEnd').addEventListener('change', e => { state.monthEnd = +e.target.value; if (state.monthStart > state.monthEnd) state.monthStart = state.monthEnd; changed(true); });
-  $('fxGlobal').addEventListener('input', e => { const v = parseFloat(e.target.value); state.fxGlobal = v > 0 ? v : null; renderPeriodLight(); changed(false); });
+  $('fxGlobal').addEventListener('input', e => { if (!validateNumber(e.target, 'fx')) return; const v = parseFloat(e.target.value); state.fxGlobal = v > 0 ? v : null; renderPeriodLight(); changed(false); });
   monthsEl.addEventListener('input', e => {
     const i = e.target.dataset.fx; if (i === undefined) return;
+    if (!validateNumber(e.target, 'fx')) return;
     const v = parseFloat(e.target.value); state.fxMonth[+i] = v > 0 ? v : null;
     e.target.classList.toggle('changed', !!state.fxMonth[+i]);
     renderCustomFxCount();
@@ -134,7 +155,7 @@
   const body = $('productBody');
   let items = [], rows = [];
   const items_ = () => (state.mode === SPLIT ? units : sets);
-  const signInput = (field, label, extra) => `<span class="sign-input"><button type="button" class="sign-btn" data-sign title="Balik tanda (+/−)" aria-label="Balik tanda ${label}">±</button>${extra ? '<span class="suffix" data-suffix="%">' : ''}<input class="input sm num" type="number" ${field === 'p' ? 'min="-99.9" step="0.1"' : 'step="1"'} data-in="${field}" aria-label="${label}" placeholder="±0" />${extra ? '</span>' : ''}</span>`;
+  const signInput = (field, label, extra) => `<span class="sign-input"><button type="button" class="sign-btn" data-sign title="Balik tanda (+/−)" aria-label="Balik tanda ${label}">±</button>${extra ? '<span class="suffix" data-suffix="%">' : ''}<input class="input sm num" type="number" ${field === 'p' ? 'step="any"' : 'step="1"'} data-in="${field}" aria-label="${label}" aria-describedby="inputMessage" placeholder="±0" />${extra ? '</span>' : ''}</span>`;
 
   function buildTable() {
     items = items_();
@@ -197,10 +218,9 @@
     tr.querySelector('[data-c=mobilebase]').textContent = 'Dasar: ' + nf0.format(qty) + ' unit · ' + (price ? 'Rp ' + nf0.format(price) : 'harga –');
     const qi = tr.querySelector('[data-in=q]'), pi = tr.querySelector('[data-in=p]');
     const shownQ = eff.mixed ? '' : ch.dQty, shownP = eff.mixed ? 0 : ch.dPrice;
-    if (document.activeElement !== qi) qi.value = shownQ ? shownQ : '';
-    if (document.activeElement !== pi) {
+    if (document.activeElement !== qi && qi.getAttribute('aria-invalid') !== 'true') qi.value = shownQ ? shownQ : '';
+    if (document.activeElement !== pi && pi.getAttribute('aria-invalid') !== 'true') {
       pi.value = shownP ? +(shownP * 100).toFixed(4) : '';
-      pi.setCustomValidity(''); pi.removeAttribute('aria-invalid');
     }
     qi.placeholder = eff.mixed ? 'per unit' : '±0';
     pi.placeholder = eff.mixed ? 'per unit' : '±0';
@@ -225,7 +245,7 @@
     tr.classList.toggle('is-changed', isChanged);
     tr.dataset.changed = isChanged ? '1' : '0';
     tr.querySelector('.row-status').textContent = isChanged ? ', diubah' : '';
-    tr.querySelector('[data-reset]').disabled = !(eff.own || eff.mixed);
+    tr.querySelector('[data-reset]').disabled = !(eff.own || eff.mixed || tr.querySelector('[aria-invalid="true"]'));
   }
 
   /** Ubah satu field. Pada set: perubahan berlaku seragam untuk CU & CS, jadi pengaturan per unit dihapus. */
@@ -255,12 +275,7 @@
     const tr = e.target.closest('tr[data-idx]'); if (!tr || !e.target.dataset.in) return;
     const p = items[+tr.dataset.idx];
     const v = parseFloat(e.target.value);
-    if (e.target.dataset.in === 'p') {
-      const invalid = isFinite(v) && v <= -100;
-      e.target.setCustomValidity(invalid ? 'Perubahan harga harus lebih besar dari -100%.' : '');
-      e.target.setAttribute('aria-invalid', String(invalid));
-      if (invalid) { e.target.reportValidity(); updateActions(); previewStatus('Periksa input harga'); return; }
-    }
+    if (!validateNumber(e.target, e.target.dataset.in)) return;
     if (e.target.dataset.in === 'q') setChange(p, 'dQty', isFinite(v) ? Math.round(v) : 0);
     if (e.target.dataset.in === 'p') setChange(p, 'dPrice', isFinite(v) && v > -100 ? v / 100 : 0);
     renderRow(tr);
@@ -276,7 +291,7 @@
       return;
     }
     const btn = e.target.closest('[data-reset]'); if (!btn) return;
-    const tr = btn.closest('tr'); resetItem(items[+tr.dataset.idx]);
+    const tr = btn.closest('tr'); clearInputErrors(tr); resetItem(items[+tr.dataset.idx]);
     renderRow(tr); changed(false);
   });
 
@@ -284,6 +299,7 @@
   document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
     const mode = b.dataset.mode === SPLIT ? SPLIT : COMBINED;
     if (mode === state.mode) return;
+    if (invalidInputs().length) { invalidInputs()[0].focus(); return; }
     if (mode === SPLIT) toSplit(); else toCombined();
     state.mode = mode;
     buildTable(); rows.forEach(renderRow); changed(false);
@@ -323,33 +339,71 @@
     onFilter(); filters.q.focus();
   });
 
-  $('resetProducts').addEventListener('click', () => { state.products = {}; rows.forEach(renderRow); changed(false); });
-  $('btnResetAll').addEventListener('click', () => { const { mode, sim } = state; state = blank(); state.mode = mode; state.sim = sim; renderAll(); changed(true); });
-  $('resetProducts').addEventListener('click', () => { if (recOn()) $('recBody').querySelectorAll('tr[data-key]').forEach(tr => { renderRankRow(tr); ownDelta(tr.dataset.key, 0); }); });
+  function clearInputErrors(scope) {
+    scope.querySelectorAll('input[aria-invalid="true"]').forEach(input => { input.setCustomValidity(''); input.removeAttribute('aria-invalid'); delete input.dataset.error; });
+  }
+  const resetProducts = () => {
+    state.products = {}; clearInputErrors($('productSection'));
+    rows.forEach(renderRow); changed(false);
+    if (recOn()) $('recBody').querySelectorAll('tr[data-key]').forEach(tr => { renderRankRow(tr); ownDelta(tr.dataset.key, 0); });
+  };
+  $('resetProducts').addEventListener('click', () => window.OpUI.confirm('Reset semua perubahan qty dan harga? Periode dan kurs tetap dipakai.', resetProducts, 'Reset qty dan harga', 'Reset'));
+  $('btnResetAll').addEventListener('click', () => window.OpUI.confirm('Reset periode, kurs, qty, dan harga ke data dasar?', () => {
+    const { mode, sim } = state; state = blank(); state.mode = mode; state.sim = sim;
+    clearInputErrors($('editor')); renderAll(); changed(true);
+    if (recOn()) scheduleRank(0);
+  }, 'Reset seluruh simulasi', 'Reset semua'));
 
   // ---------- Ringkasan (server) ----------
-  let timer = null, seq = 0;
+  let timer = null, seq = 0, previewController = null, calculationState = 'pending';
+  const invalidInputs = () => Array.from(document.querySelectorAll('#editor input[aria-invalid="true"]')).filter(input => !input.disabled && !['recQty', 'recPrice'].includes(input.id));
+  function invalidatePreview() {
+    clearTimeout(timer); ++seq; previewController?.abort();
+    $('summary').classList.remove('loading'); $('summary').setAttribute('aria-busy', 'false');
+    calculationState = 'invalid'; previewStatus('Periksa input');
+    $('compactOp').textContent = '–';
+    $('sumOpDelta').textContent = 'Hasil belum diperbarui';
+    $('retryPreview').classList.add('hidden'); updateActions();
+  }
+  function validateNumber(input, kind) {
+    input.setCustomValidity('');
+    const v = input.valueAsNumber;
+    const invalidNumber = input.validity.badInput || (input.value !== '' && !Number.isFinite(v));
+    const message = invalidNumber ? 'Masukkan angka yang valid.'
+      : kind === 'p' && input.value !== '' && v <= -100 ? 'Perubahan harga harus lebih besar dari -100%.'
+      : kind === 'q' && input.value !== '' && !Number.isInteger(v) ? 'Qty harus berupa bilangan bulat.'
+      : kind === 'fx' && input.value !== '' && (!Number.isInteger(v) || v <= 0) ? 'Kurs harus berupa bilangan bulat lebih dari 0, atau kosong untuk kurs dasar.' : '';
+    input.setCustomValidity(message); input.setAttribute('aria-invalid', String(!!message)); input.dataset.error = message;
+    if (message) { invalidatePreview(); return false; }
+    return true;
+  }
   function payload() {
     const products = {};
     Object.entries(state.products).forEach(([k, v]) => { if (v.dQty || v.dPrice) products[k] = { dQty: v.dQty || 0, dPrice: v.dPrice || 0 }; });
     return { monthStart: state.monthStart, monthEnd: state.monthEnd, fxGlobal: state.fxGlobal, fxMonth: state.fxMonth, products, mode: state.mode };
   }
-  const post = (url, body) => fetch(url, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': token }, body: JSON.stringify(body)
+  const post = (url, body, signal) => fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': token }, body: JSON.stringify(body), signal
   });
   async function preview() {
-    const my = ++seq;
+    if (invalidInputs().length) { invalidatePreview(); return; }
+    const my = seq;
+    previewController?.abort(); previewController = new AbortController();
+    calculationState = 'pending'; updateActions();
     $('summary').classList.add('loading');
     $('summary').setAttribute('aria-busy', 'true');
     previewStatus('Menghitung…');
     try {
-      const res = await post(data.urls.preview, payload());
+      const res = await post(data.urls.preview, payload(), previewController.signal);
       if (res.status === 401) { location.reload(); return; }
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const r = await res.json();
       if (my !== seq) return;
+      calculationState = 'ready';
       const d = r.sim.op - r.base.op;
       $('sumOpSim').textContent = mn(r.sim.op);
+      $('compactOp').textContent = mn(r.sim.op);
+      tone($('compactOp'), r.sim.op);
       $('sumOpDelta').textContent = (d > 0.05 ? '↑ ' : d < -0.05 ? '↓ ' : '') + dmn(d);
       $('sumBaseHint').textContent = 'vs dasar ' + mn(r.base.op);
       tone($('sumOpDelta'), d);
@@ -363,27 +417,39 @@
       [['brVol', r.bridge.volume], ['brPrice', r.bridge.price], ['brImp', r.bridge.importCharge], ['brFx', r.bridge.fx], ['brTotal', r.bridge.total]]
         .forEach(([id, v]) => { $(id).textContent = dmn(v); tone($(id), v); });
       previewStatus('Dihitung otomatis');
+      $('retryPreview').classList.add('hidden');
     } catch (e) {
       if (my !== seq) return;
-      previewStatus('Gagal menghitung. Coba ubah input lagi.');
+      calculationState = 'error';
+      previewStatus('Gagal menghitung');
       $('sumOpDelta').textContent = 'Hasil belum diperbarui';
+      $('retryPreview').classList.remove('hidden');
     } finally {
       if (my === seq) {
         $('summary').classList.remove('loading');
         $('summary').setAttribute('aria-busy', 'false');
+        updateActions();
       }
     }
   }
 
   function updateActions() {
     const n = changedCount();
-    const invalid = !!document.querySelector('#productBody [aria-invalid="true"], #recBody [aria-invalid="true"]');
-    $('btnGenerate').disabled = n === 0 || invalid;
+    const errors = invalidInputs();
+    const invalid = errors.length > 0;
+    $('inputMessage').classList.toggle('hidden', !invalid);
+    $('inputMessage').textContent = invalid ? (errors[0].getAttribute('aria-label') || 'Input simulasi') + ': ' + (errors[0].dataset.error || 'Periksa angka yang diisi.') : '';
+    $('btnGenerate').disabled = n === 0 || invalid || calculationState !== 'ready';
     $('needModel').classList.remove('hidden');
-    $('needModel').textContent = invalid ? 'Perbaiki harga: perubahan harus lebih besar dari -100%.'
+    $('needModel').textContent = invalid ? 'Perbaiki input yang ditandai sebelum menyimpan.'
+      : calculationState === 'error' ? 'Hitungan belum berhasil. Coba hitung lagi sebelum menyimpan.'
+      : calculationState === 'pending' ? 'Menunggu hasil hitungan terbaru…'
       : n ? 'Siap disimpan · ' + n + ' model diubah. Hasil menjadi log baru.'
       : 'Ubah qty atau harga satu model untuk menyimpan.';
     $('summary').classList.toggle('input-error', invalid);
+    $('resetProducts').disabled = n === 0 && !errors.some(input => input.closest('#productSection'));
+    $('btnResetAll').disabled = n === 0 && !invalid && !state.fxGlobal && !state.fxMonth.some(v => v > 0)
+      && state.monthStart === 1 && state.monthEnd === 12;
   }
 
   function changed(full) {
@@ -394,18 +460,24 @@
     $('workflowChanges').textContent = n ? n + ' model diubah' : 'Belum ada perubahan';
     $('workflowChanges').classList.toggle('pill-info', n > 0);
     $('workflowChanges').classList.toggle('pill-gray', n === 0);
-    $('resetProducts').disabled = n === 0;
+    $('resetProducts').disabled = n === 0 && !invalidInputs().some(input => input.closest('#productSection'));
     $('btnResetAll').disabled = n === 0 && !state.fxGlobal && !state.fxMonth.some(v => v > 0)
       && state.monthStart === 1 && state.monthEnd === 12;
+    clearTimeout(timer); ++seq; previewController?.abort();
+    calculationState = invalidInputs().length ? 'invalid' : 'pending';
+    $('compactOp').textContent = '–';
+    $('sumOpDelta').textContent = 'Hasil belum diperbarui';
+    previewStatus(calculationState === 'invalid' ? 'Periksa input' : 'Menunggu hitungan…');
+    $('retryPreview').classList.add('hidden');
     updateActions();
     saveDraft();
-    clearTimeout(timer);
-    timer = setTimeout(preview, 250);
+    if (calculationState !== 'invalid') timer = setTimeout(preview, 250);
     const pk = JSON.stringify([state.monthStart, state.monthEnd, state.fxGlobal, state.fxMonth, state.mode]);
     if (pk !== lastPeriodKey) { lastPeriodKey = pk; scheduleRank(); }
     else if (recOn() && full) $('recBody').querySelectorAll('tr[data-key]').forEach(tr => renderRankRow(tr));
   }
   let lastPeriodKey = '';
+  $('retryPreview').addEventListener('click', () => { ++seq; preview(); });
   function renderAll() { buildTable(); renderPeriod(); rows.forEach(renderRow); applyFilter(); }
 
   // ---------- Simulasi dengan rekomendasi ----------
@@ -430,6 +502,7 @@
   const scenarioLabel = sc => [sc.dQty ? dint(sc.dQty) + ' unit/bulan' : '', sc.dPrice ? (sc.dPrice > 0 ? '+' : '') + nf1.format(sc.dPrice * 100) + '% harga' : ''].filter(Boolean).join(' & ');
 
   function setSim(mode) {
+    if (invalidInputs().length) { invalidInputs()[0].focus(); return; }
     state.sim = mode === 'rekomendasi' ? 'rekomendasi' : 'manual';
     const on = recOn();
     document.querySelectorAll('[data-sim]').forEach(b => {
@@ -455,17 +528,23 @@
 
   function scheduleRank(delay = 450) {
     clearTimeout(recTimer);
+    ++recSeq;
+    $('retryRank').classList.add('hidden');
+    $('recWrap').classList.remove('loading');
     if (!recOn()) { recStale = true; return; }
     const sc = scenario();
     recPrice.setAttribute('aria-invalid', String(sc.invalid));
     setSign(recQty, sc.dQty); setSign(recPrice, sc.dPrice);
-    if (sc.invalid) { recStatus('Skenario harga harus lebih besar dari -100%.'); return; }
-    if (sc.empty) { recStatus('Isi skenario uji (qty atau harga) untuk mengurutkan model.'); $('recBest').classList.add('hidden'); return; }
+    if (sc.invalid || sc.empty) {
+      recItems = []; $('recBody').innerHTML = ''; $('recBest').classList.add('hidden');
+      recStatus(sc.invalid ? 'Skenario harga harus lebih besar dari -100%.' : 'Isi skenario uji (qty atau harga) untuk mengurutkan model.');
+      return;
+    }
     recTimer = setTimeout(rank, delay);
   }
   async function rank() {
     const sc = scenario(); if (sc.empty || sc.invalid) return;
-    const my = ++recSeq;
+    const my = recSeq;
     recStale = false;
     recStatus('Mengurutkan model…');
     $('recWrap').classList.add('loading');
@@ -483,6 +562,8 @@
     } catch (e) {
       if (my !== recSeq) return;
       recStatus('Gagal mengurutkan: ' + e.message);
+      $('recBest').classList.add('hidden');
+      $('retryRank').classList.remove('hidden');
     } finally {
       if (my === recSeq) $('recWrap').classList.remove('loading');
     }
@@ -527,8 +608,8 @@
     tr.querySelector('[data-c=qty]').textContent = nf0.format(qty);
     tr.querySelector('[data-c=price]').textContent = price ? nf0.format(price) : '–';
     const qi = tr.querySelector('[data-in=q]'), pi = tr.querySelector('[data-in=p]');
-    if (document.activeElement !== qi) qi.value = eff.mixed || !ch.dQty ? '' : ch.dQty;
-    if (document.activeElement !== pi) { pi.value = eff.mixed || !ch.dPrice ? '' : +(ch.dPrice * 100).toFixed(4); pi.removeAttribute('aria-invalid'); }
+    if (document.activeElement !== qi && qi.getAttribute('aria-invalid') !== 'true') qi.value = eff.mixed || !ch.dQty ? '' : ch.dQty;
+    if (document.activeElement !== pi && pi.getAttribute('aria-invalid') !== 'true') pi.value = eff.mixed || !ch.dPrice ? '' : +(ch.dPrice * 100).toFixed(4);
     qi.placeholder = pi.placeholder = eff.mixed ? 'per unit' : '±0';
     qi.classList.toggle('changed', !!ch.dQty && !eff.mixed); pi.classList.toggle('changed', !!ch.dPrice && !eff.mixed);
     setSign(qi, eff.mixed ? 0 : ch.dQty); setSign(pi, eff.mixed ? 0 : ch.dPrice);
@@ -536,23 +617,25 @@
     const isChanged = !!(eff.mixed || eff.own && (eff.own.dQty || eff.own.dPrice) || eff.inherited);
     tr.classList.toggle('is-changed', isChanged);
     tr.querySelector('.row-status').textContent = isChanged ? ', diubah' : '';
-    tr.querySelector('[data-reset]').disabled = !(eff.own || eff.mixed);
+    tr.querySelector('[data-reset]').disabled = !(eff.own || eff.mixed || tr.querySelector('[aria-invalid="true"]'));
   }
   /** Δ OP dari angka yang diisi user untuk model ini (dibanding tanpa perubahan). */
   function ownDelta(key, delay = 350) {
     clearTimeout(ownTimers.get(K(key)));
+    const my = (ownSeq.get(K(key)) || 0) + 1; ownSeq.set(K(key), my);
     const cell = () => rowOfRank(key)?.querySelector('[data-c=own]');
+    cell()?.classList.remove('loading');
     const item = itemByKey(key); if (!item) return;
     const eff = effective(item);
     if (eff.mixed) { if (cell()) cell().innerHTML = '<span class="muted">per unit</span>'; return; }
     const v = eff.ch;
     if (!v.dQty && !v.dPrice) { if (cell()) cell().innerHTML = '<span class="muted">–</span>'; return; }
     if (v.dPrice <= -1) return;
+    const request = { input: noProducts(), dQty: v.dQty, dPrice: v.dPrice, keys: [item.k], top: 1 };
     ownTimers.set(K(key), setTimeout(async () => {
-      const my = (ownSeq.get(K(key)) || 0) + 1; ownSeq.set(K(key), my);
       cell()?.classList.add('loading');
       try {
-        const res = await post(data.urls.recommend, { input: noProducts(), dQty: v.dQty, dPrice: v.dPrice, keys: [item.k], top: 1 });
+        const res = await post(data.urls.recommend, request);
         if (res.status === 401) { location.reload(); return; }
         const r = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(r.error || ('HTTP ' + res.status));
@@ -560,9 +643,9 @@
         const x = r.items[0];
         cell().innerHTML = x ? `<b class="${toneCls(x.dOp)}">${dmn(x.dOp)}</b><div class="cell-sub">OP ${mn(x.opNow)} → ${mn(x.opAfter)}</div>` : '<span class="muted">–</span>';
       } catch (e) {
-        if (cell()) cell().innerHTML = '<span class="tone-down small">gagal</span>';
+        if (ownSeq.get(K(key)) === my && cell()) cell().innerHTML = '<span class="tone-down small">gagal</span>';
       } finally {
-        cell()?.classList.remove('loading');
+        if (ownSeq.get(K(key)) === my) cell()?.classList.remove('loading');
       }
     }, delay));
   }
@@ -573,12 +656,7 @@
     const tr = e.target.closest('tr[data-key]'); if (!tr || !e.target.dataset.in) return;
     const item = itemByKey(tr.dataset.key); if (!item) return;
     const v = parseFloat(e.target.value);
-    if (e.target.dataset.in === 'p') {
-      const invalid = isFinite(v) && v <= -100;
-      e.target.setCustomValidity(invalid ? 'Perubahan harga harus lebih besar dari -100%.' : '');
-      e.target.setAttribute('aria-invalid', String(invalid));
-      if (invalid) { e.target.reportValidity(); updateActions(); previewStatus('Periksa input harga'); return; }
-    }
+    if (!validateNumber(e.target, e.target.dataset.in)) return;
     if (e.target.dataset.in === 'q') setChange(item, 'dQty', isFinite(v) ? Math.round(v) : 0);
     if (e.target.dataset.in === 'p') setChange(item, 'dPrice', isFinite(v) && v > -100 ? v / 100 : 0);
     renderRankRow(tr);
@@ -597,7 +675,7 @@
     }
     const btn = e.target.closest('[data-reset]'); if (!btn) return;
     const tr = btn.closest('tr[data-key]'), item = itemByKey(tr.dataset.key);
-    resetItem(item); renderRankRow(tr); syncManualRow(item); changed(false); ownDelta(item.k, 0);
+    clearInputErrors(tr); resetItem(item); renderRankRow(tr); syncManualRow(item); changed(false); ownDelta(item.k, 0);
   });
   document.querySelectorAll('[data-sign-for]').forEach(b => b.addEventListener('click', () => {
     const input = $(b.dataset.signFor), v = parseFloat(input.value);
@@ -605,22 +683,38 @@
     input.focus(); scheduleRank();
   }));
   [recQty, recPrice].forEach(el => el.addEventListener('input', () => scheduleRank()));
+  $('retryRank').addEventListener('click', () => scheduleRank(0));
 
   // ---------- Generate ----------
   const dlg = $('genDialog');
-  $('btnGenerate').addEventListener('click', () => { $('genError').classList.add('hidden'); dlg.showModal(); $('genName').focus(); });
-  $('genCancel').addEventListener('click', () => dlg.close());
+  let saving = false;
+  $('btnGenerate').addEventListener('click', () => {
+    if (calculationState !== 'ready' || invalidInputs().length) return;
+    $('genError').classList.add('hidden'); dlg.showModal(); $('genName').focus();
+  });
+  dlg.addEventListener('cancel', e => { if (saving) e.preventDefault(); });
+  dlg.addEventListener('close', () => $('btnGenerate').focus());
+  $('genCancel').addEventListener('click', () => { if (!saving) dlg.close(); });
   $('genForm').addEventListener('submit', async e => {
     e.preventDefault();
-    const btn = $('genSubmit'); btn.disabled = true;
+    if (saving) return;
+    if (calculationState !== 'ready' || invalidInputs().length) {
+      $('genError').textContent = 'Tunggu hitungan terbaru dan perbaiki input sebelum menyimpan.';
+      $('genError').classList.remove('hidden'); return;
+    }
+    saving = true;
+    const btn = $('genSubmit'), label = btn.innerHTML; btn.disabled = true; btn.textContent = 'Menyimpan simulasi…';
+    $('genCancel').disabled = true; $('genForm').setAttribute('aria-busy', 'true');
     try {
       const res = await post(data.urls.generate, { input: payload(), name: $('genName').value, notes: $('genNotes').value });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error || (res.status === 401 ? 'Sesi berakhir. Muat ulang halaman dan masuk kembali.' : 'HTTP ' + res.status));
+      if (!data.initial) { try { localStorage.removeItem(draftKey); } catch {} }
       location.href = r.url;
     } catch (err) {
       $('genError').textContent = err.message; $('genError').classList.remove('hidden');
       btn.disabled = false;
+      btn.innerHTML = label; saving = false; $('genCancel').disabled = false; $('genForm').removeAttribute('aria-busy');
     }
   });
 
