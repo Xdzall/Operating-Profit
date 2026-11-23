@@ -1,110 +1,144 @@
 ﻿@inject DatasetService Datasets
 @{
     var nav = ViewData["Nav"] as string ?? "";
+    var tab = ViewData["Tab"] as string ?? "";
     var signedIn = User.Identity?.IsAuthenticated == true;
     SidebarInfo side;
     try { side = signedIn ? await Datasets.SidebarAsync() : new SidebarInfo(null, null, 0, null); }
-    catch { side = new SidebarInfo(null, null, 0, null); } // jangan gagalkan halaman error bila database tidak terjangkau
-    var shortUser = signedIn ? User.DisplayName() : "Tamu";
+    catch { side = new SidebarInfo(null, null, 0, null); } // never fail the error page when the database is unreachable
+    var shortUser = signedIn ? User.DisplayName() : "Guest";
     var initials = string.Concat(shortUser.Split(' ', '.', '_').Where(s => s.Length > 0).Take(2).Select(s => char.ToUpperInvariant(s[0])));
     var isAdmin = User.IsAdmin();
-    var crumb = nav switch { "compare" => "Perbandingan", "data" => "Data dasar", "users" => "Pengguna", "account" => "Akun", _ => "Simulasi" };
+    var crumb = nav switch { "compare" => "Comparison", "data" => "Base data", "users" => "Users", "account" => "Account", "error" => "Error", _ => "Simulation" };
     var flash = TempData["Flash"] as string;
     var error = TempData["Error"] as string;
+    var path = Context.Request.Path.Value ?? "/perbandingan";
+    var comparePath = nav == "compare" ? path : Url.Content("~/perbandingan");
+    var en = new System.Globalization.CultureInfo("en-GB");
 }
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] · Operating Profit</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="preload" href="~/lib/inter/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="~/css/app.css" asp-append-version="true" />
     <link rel="icon" href="~/favicon.ico" />
 </head>
 <body>
-<a class="skip-link" href="#mainContent">Lewati ke konten utama</a>
+<a class="skip-link" href="#mainContent">Skip to main content</a>
 <div class="shell" id="shell">
-    <aside class="sidebar" id="sidebar" aria-label="Navigasi aplikasi">
+    <aside class="sidebar" id="sidebar" aria-label="App navigation">
         <div class="brand">
-            <span class="brand-mark" aria-hidden="true">P</span>
+            <span class="brand-mark" aria-hidden="true">OP</span>
             <div class="brand-text">
-                <div class="brand-name">Panasonic</div>
-                <div class="brand-sub">Operating Profit</div>
+                <div class="brand-name">Operating Profit</div>
+                <div class="brand-sub">Panasonic · FY2026</div>
             </div>
-            <button class="icon-btn drawer-close" id="closeSidebar" type="button" aria-label="Tutup menu">@Icons.Get("x")</button>
+            <button class="icon-btn side-collapse" id="collapseSidebar" type="button" aria-label="Collapse sidebar" aria-controls="sidebar" aria-expanded="true" title="Collapse sidebar">@Icons.Get("panel", 16)</button>
+            <button class="icon-btn drawer-close" id="closeSidebar" type="button" aria-label="Close menu">@Icons.Get("x")</button>
         </div>
 
-        <div class="org-card">
-            @Icons.Get("building", 18)
-            <div>
-                <div class="org-title">BU Air Conditioner</div>
-                <div class="org-sub">FY2026 · Apr–Mar</div>
-            </div>
-        </div>
-
-        <nav class="nav" aria-label="Menu utama">
+        <nav class="nav" aria-label="Main menu">
             <div class="nav-section">Workspace</div>
-            <a class="nav-item @(nav == "editor" ? "active" : "")" aria-label="Simulasi" title="Simulasi" aria-current="@(nav == "editor" ? "page" : null)" href="~/simulasi">@Icons.Get("sliders") <span>Simulasi</span></a>
-            <a class="nav-item @(nav == "compare" ? "active" : "")" aria-label="Perbandingan" title="Perbandingan" aria-current="@(nav == "compare" ? "page" : null)" href="~/perbandingan">@Icons.Get("compare") <span>Perbandingan</span>
-                @if (side.RunCount > 0) { <span class="nav-badge">@side.RunCount</span> }</a>
-            <a class="nav-item @(nav == "data" ? "active" : "")" aria-label="Data dasar" title="Data dasar" aria-current="@(nav == "data" ? "page" : null)" href="~/data">@Icons.Get("database") <span>Data dasar</span></a>
+            <a class="nav-item @(nav == "editor" ? "active" : "")" title="Simulation" aria-current="@(nav == "editor" ? "page" : null)" href="~/simulasi">
+                @Icons.Get("sliders-horizontal") <span>Simulation</span>@Icons.Get(nav == "editor" ? "chevron-down" : "chevron-right", 14, "chev")</a>
+            @if (nav == "editor")
+            {
+                <div class="nav-sub">
+                    <a href="#periodSection" class="active">Period & exchange rate</a>
+                    <a href="#productSection">Sales qty & price</a>
+                    <a href="#summary">Profit bridge</a>
+                </div>
+            }
+            <a class="nav-item @(nav == "compare" ? "active" : "")" title="Comparison" aria-current="@(nav == "compare" ? "page" : null)" href="~/perbandingan">
+                @Icons.Get("columns-2") <span>Comparison</span>
+                @if (side.RunCount > 0) { <span class="nav-badge">@side.RunCount</span> }
+                @Icons.Get(nav == "compare" ? "chevron-down" : "chevron-right", 14, "chev")</a>
+            @if (nav == "compare")
+            {
+                <div class="nav-sub">
+                    <a href="@(comparePath)?tab=ringkasan" class="@(tab is "ringkasan" or "" ? "active" : "")">Summary</a>
+                    <a href="@(comparePath)?tab=tabel" class="@(tab == "tabel" ? "active" : "")">Before & after</a>
+                    <a href="@(comparePath)?tab=log" class="@(tab == "log" ? "active" : "")">History</a>
+                </div>
+            }
+            <a class="nav-item @(nav == "data" ? "active" : "")" title="Base data" aria-current="@(nav == "data" ? "page" : null)" href="~/data">
+                @Icons.Get("file-spreadsheet") <span>Base data</span>@Icons.Get(nav == "data" ? "chevron-down" : "chevron-right", 14, "chev")</a>
+            @if (nav == "data")
+            {
+                <div class="nav-sub">
+                    <a href="#upload" class="active">Upload & validation</a>
+                    <a href="#history">Base data history</a>
+                </div>
+            }
             @if (isAdmin)
             {
                 <div class="nav-section">Admin</div>
-                <a class="nav-item @(nav == "users" ? "active" : "")" aria-label="Pengguna" title="Pengguna" aria-current="@(nav == "users" ? "page" : null)" href="~/pengguna">@Icons.Get("users") <span>Pengguna</span></a>
+                <a class="nav-item @(nav == "users" ? "active" : "")" title="Users" aria-current="@(nav == "users" ? "page" : null)" href="~/pengguna">@Icons.Get("users") <span>Users</span></a>
             }
         </nav>
 
+        <div class="sidebar-fill"></div>
+
         <div class="side-card">
-            @Icons.Get("shield", 20)
-            <div class="side-card-title">Data dasar aktif</div>
+            <div class="side-card-title"><span class="live-dot" aria-hidden="true"></span> Active base data</div>
             @if (side.DatasetName is not null)
             {
-                <div class="side-card-text" title="@side.DatasetName">@side.DatasetName</div>
-                <div class="side-card-meta">@(side.Source == Dataset.SourceSimulation ? "Dari simulasi" : "Upload") @Fmt.Date(side.UploadedAt!.Value)</div>
+                <a class="side-card-text" href="~/data" title="@side.DatasetName · manage base data">@side.DatasetName</a>
+                <div class="side-card-meta">@(side.Source == Dataset.SourceSimulation ? "From simulation" : "Upload") · @Fmt.Date(side.UploadedAt!.Value)</div>
             }
             else
             {
                 <div class="side-card-text"><a href="~/data">Upload MP Maps</a></div>
             }
-            @if (side.DatasetName is not null) { <a class="side-card-link" href="~/data">Kelola data dasar @Icons.Get("arrow-right", 12)</a> }
         </div>
-        <div class="side-foot"><span class="dot-live"></span> Simulasi OP <span class="ver">v1.0</span></div>
+
+        @if (signedIn)
+        {
+            <details class="side-user user-menu">
+                <summary aria-label="Account menu for @shortUser">
+                    <span class="avatar">@(initials.Length > 0 ? initials : "U")</span>
+                    <span class="side-user-text"><b>@shortUser</b><small>@User.RoleName() · @User.LoginName()</small></span>
+                    @Icons.Get("more", 16, "more")
+                </summary>
+                <div class="user-dropdown">
+                    <div class="user-dropdown-head"><b>@shortUser</b><span class="pill @(isAdmin ? "pill-info" : "pill-gray")">@User.RoleName()</span></div>
+                    <a href="~/akun/password">@Icons.Get("key", 15) Change password</a>
+                    @if (isAdmin) { <a href="~/pengguna">@Icons.Get("users", 15) Manage users</a> }
+                    <form method="post" action="~/keluar">
+                        @Html.AntiForgeryToken()
+                        <button type="submit">@Icons.Get("logout", 15) Sign out</button>
+                    </form>
+                </div>
+            </details>
+        }
     </aside>
     <div class="scrim" id="scrim"></div>
 
     <div class="main">
         <header class="topbar">
-            <button class="icon-btn" id="toggleSidebar" type="button" aria-label="Buka/tutup menu" aria-controls="sidebar" aria-expanded="true">@Icons.Get("panel")</button>
-            <div class="page-head">
-                <div class="breadcrumb">BU Air Conditioner <span aria-hidden="true">/</span> @crumb</div>
-                <h1>@ViewData["Title"]</h1>
-                @if (ViewData["Subtitle"] is string subtitle && !string.IsNullOrWhiteSpace(subtitle)) { <p>@subtitle</p> }
+            <button class="icon-btn menu-btn" id="toggleSidebar" type="button" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false">@Icons.Get("menu", 18)</button>
+            <div class="topbar-title">
+                @if (ViewData["PageIcon"] is string pageIcon) { <span class="topbar-icon" aria-hidden="true">@Icons.Get(pageIcon, 18)</span> }
+                <div class="topbar-text">
+                    <h1 title="@ViewData["Title"]">@ViewData["Title"]</h1>
+                    @if (ViewData["Subtitle"] is string subtitle && !string.IsNullOrWhiteSpace(subtitle)) { <p title="@subtitle">@subtitle</p> }
+                    else { <p>Operating Profit · @crumb</p> }
+                </div>
             </div>
-            <div class="topbar-right">
-                <span class="chip">@Icons.Get("calendar", 15) @DateTime.Now.ToString("d MMM yyyy", new System.Globalization.CultureInfo("id-ID"))</span>
-                @if (signedIn)
-                {
-                    <details class="user-menu">
-                        <summary class="user" aria-label="Menu akun @shortUser">
-                            <span class="avatar">@(initials.Length > 0 ? initials : "U")</span>
-                            <span class="user-text"><b>@shortUser</b><small>@User.RoleName() · @User.LoginName()</small></span>
-                        </summary>
-                        <div class="user-dropdown">
-                            <div class="user-dropdown-head"><b>@shortUser</b><span class="pill @(isAdmin ? "pill-info" : "pill-gray")">@User.RoleName()</span></div>
-                            <a href="~/akun/password">@Icons.Get("key", 15) Ganti password</a>
-                            @if (isAdmin) { <a href="~/pengguna">@Icons.Get("users", 15) Kelola pengguna</a> }
-                            <form method="post" action="~/keluar">
-                                @Html.AntiForgeryToken()
-                                <button type="submit">@Icons.Get("logout", 15) Keluar</button>
-                            </form>
-                        </div>
-                    </details>
-                }
-            </div>
+            @if (ViewData["TopbarFx"] is string topFx) { <span class="topbar-chip" title="Average base exchange rate (IDR / USD) of the active data">@Icons.Get("coins", 15) @topFx</span> }
+            @if (ViewData["TopbarChips"] is List<(string Icon, string Text, string Title, string Cls)> topChips)
+            {
+                <div class="topbar-chips">
+                    @foreach (var c in topChips) { <span class="topbar-chip @(c.Cls == "warn" ? "chip-warn" : "")" title="@c.Title">@Icons.Get(c.Icon, 15) @c.Text</span> }
+                </div>
+            }
+            @if (IsSectionDefined("PageActions"))
+            {
+                <div class="page-actions topbar-actions">@await RenderSectionAsync("PageActions")</div>
+            }
         </header>
 
         <main class="content" id="mainContent" tabindex="-1">
@@ -120,7 +154,7 @@
         </main>
         <footer class="footer">
             <span>Panasonic Manufacturing Indonesia</span>
-            <span>Nilai keuangan dalam juta IDR</span>
+            <span>Financial values in million IDR</span>
         </footer>
     </div>
 </div>

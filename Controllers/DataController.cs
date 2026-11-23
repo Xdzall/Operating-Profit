@@ -35,12 +35,12 @@ public class DataController(DatasetService datasets, SimulationService sims) : C
         var picked = (files ?? []).Where(f => f is { Length: > 0 }).ToList();
         if (picked.Count == 0)
         {
-            TempData["Error"] = "Pilih file MP Maps Source (.xlsx) terlebih dahulu.";
+            TempData["Error"] = "Choose an MP Maps Source file (.xlsx) first.";
             return RedirectToAction(nameof(Index));
         }
         if (picked.Count > 2)
         {
-            TempData["Error"] = "Maksimal 2 file: satu untuk line CU dan satu untuk line CS.";
+            TempData["Error"] = "At most 2 files: one for the CU line and one for the CS line.";
             return RedirectToAction(nameof(Index));
         }
         foreach (var f in picked)
@@ -48,12 +48,12 @@ public class DataController(DatasetService datasets, SimulationService sims) : C
             var ext = Path.GetExtension(f.FileName).ToLowerInvariant();
             if (ext is not (".xlsx" or ".xlsm" or ".xls"))
             {
-                TempData["Error"] = $"Format file \"{f.FileName}\" harus Excel (.xlsx, .xlsm, atau .xls).";
+                TempData["Error"] = $"\"{f.FileName}\" must be an Excel file (.xlsx, .xlsm or .xls).";
                 return RedirectToAction(nameof(Index));
             }
             if (f.Length > MaxFile)
             {
-                TempData["Error"] = $"Ukuran \"{f.FileName}\" melebihi 60 MB.";
+                TempData["Error"] = $"\"{f.FileName}\" is larger than 60 MB.";
                 return RedirectToAction(nameof(Index));
             }
         }
@@ -62,8 +62,8 @@ public class DataController(DatasetService datasets, SimulationService sims) : C
         try
         {
             var ds = await datasets.ImportAsync(streams, User.DisplayName(), notes, ct);
-            if (ds.HasErrors) TempData["Error"] = "File gagal divalidasi. Lihat daftar masalah di bawah; data tidak diaktifkan.";
-            else TempData["Flash"] = $"Data \"{ds.Name}\" ({ds.Lines}) berhasil di-upload dan sekarang menjadi data dasar aktif.";
+            if (ds.HasErrors) TempData["Error"] = "The file failed validation. See the issues below; the data was not activated.";
+            else TempData["Flash"] = $"\"{ds.Name}\" ({ds.Lines}) was uploaded and is now the active base data.";
             return RedirectToAction(nameof(Index), new { id = ds.Id });
         }
         finally
@@ -80,7 +80,7 @@ public class DataController(DatasetService datasets, SimulationService sims) : C
         try
         {
             var ds = await datasets.CreateFromRunAsync(runId, User.DisplayName(), ct);
-            TempData["Flash"] = $"\"{ds.Name}\" sekarang menjadi data dasar aktif. Simulasi baru akan dibandingkan terhadap data ini.";
+            TempData["Flash"] = $"\"{ds.Name}\" is now the active base data. New simulations will be compared against it.";
             return RedirectToAction(nameof(Index), new { id = ds.Id });
         }
         catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException)
@@ -97,7 +97,7 @@ public class DataController(DatasetService datasets, SimulationService sims) : C
         try
         {
             await datasets.ActivateAsync(id, ct);
-            TempData["Flash"] = "Data dasar aktif diganti.";
+            TempData["Flash"] = "Active base data changed.";
         }
         catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException)
         {
@@ -114,7 +114,7 @@ public class DataController(DatasetService datasets, SimulationService sims) : C
         try
         {
             await datasets.DeleteAsync(id, ct);
-            TempData["Flash"] = "Data dihapus.";
+            TempData["Flash"] = "Data deleted.";
         }
         catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException)
         {

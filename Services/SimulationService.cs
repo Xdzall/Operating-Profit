@@ -19,9 +19,16 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
         p.FxMonth = fx;
         p.Mode = string.Equals(p.Mode, SimulationInput.ModeSplit, StringComparison.OrdinalIgnoreCase) ? SimulationInput.ModeSplit : SimulationInput.ModeCombined;
         p.Products = (p.Products ?? [])
-            .Where(x => !string.IsNullOrWhiteSpace(x.Key) && x.Value is not null && !x.Value.IsZero && x.Value.DPrice > -1
+            .Where(x => !string.IsNullOrWhiteSpace(x.Key) && x.Value is not null && x.Value.DPrice > -1
                         && double.IsFinite(x.Value.DQty) && double.IsFinite(x.Value.DPrice))
-            .ToDictionary(x => x.Key.Trim(), x => x.Value with { DQty = Math.Round(x.Value.DQty) }, StringComparer.OrdinalIgnoreCase);
+            .Select(x => KeyValuePair.Create(x.Key.Trim(), x.Value with
+            {
+                DQty = Math.Round(x.Value.DQty),
+                // Per-month qty: 12 whole numbers, otherwise ignored.
+                DQtyMonth = x.Value.DQtyMonth is { Length: 12 } m && m.All(double.IsFinite) ? m.Select(v => Math.Round(v)).ToArray() : null
+            }))
+            .Where(x => !x.Value.IsZero)
+            .ToDictionary(x => x.Key, x => x.Value, StringComparer.OrdinalIgnoreCase);
         return p;
     }
 
@@ -42,10 +49,10 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
 
     public async Task<SimulationRun> GenerateAsync(SimulationInput p, string? name, string? notes, string user, int? userId, CancellationToken ct = default)
     {
-        var data = await datasets.GetActiveAsync(ct) ?? throw new InvalidOperationException("Belum ada data dasar aktif. Upload data dasar terlebih dahulu.");
+        var data = await datasets.GetActiveAsync(ct) ?? throw new InvalidOperationException("There is no active base data yet. Upload base data first.");
         Normalize(p);
         if (p.ChangedCount == 0)
-            throw new InvalidOperationException("Minimal satu model harus disimulasikan (ubah qty atau harga) sebelum membuat perbandingan.");
+            throw new InvalidOperationException("At least one model must be simulated (change qty or price) before creating a comparison.");
 
         var result = SimulationEngine.Run(data.Rows, data.FxBase, p);
         var number = (await db.SimulationRuns.MaxAsync(r => (int?)r.Number, ct) ?? 0) + 1;
@@ -53,7 +60,7 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
         {
             DatasetId = data.Dataset.Id,
             Number = number,
-            Name = string.IsNullOrWhiteSpace(name) ? $"Simulasi #{number}" : name.Trim(),
+            Name = string.IsNullOrWhiteSpace(name) ? $"Simulation #{number}" : name.Trim(),
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
             CreatedBy = user,
             CreatedById = userId,
@@ -80,32 +87,34 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
     {
         var run = await GetAsync(runId, ct);
         if (run is null) return null;
-        var source = await datasets.GetAsync(run.DatasetId, ct) ?? throw new InvalidOperationException("Data dasar asal simulasi sudah tidak ada.");
+        var source = await datasets.GetAsync(run.DatasetId, ct) ?? throw new InvalidOperationException("The original base data of the simulation no longer exists.");
         var p = Normalize(ReadParameters(run));
         var sim = DatasetBuilder.FromSimulation(source.Rows, source.Months, p);
 
-        var fx = p.FxGlobal is > 0 ? Fmt.Int(p.FxGlobal.Value) : "Kurs dasar";
+        var fx = p.FxGlobal is > 0 ? Fmt.Int(p.FxGlobal.Value) : "Base exchange rate (G4 of each sheet)";
         var fxMonths = string.Join(", ", p.FxMonth.Select((v, i) => v is > 0 ? $"{Fmt.Month(i + 1)} {Fmt.Int(v.Value)}" : null).Where(x => x is not null));
         var info = new List<(string, string)>
         {
-            ("Simulasi", $"#{run.Number} · {run.Name}"),
-            ("Catatan", run.Notes ?? "-"),
-            ("Dibuat", $"{Fmt.Date(run.CreatedAt)} oleh {run.CreatedBy}"),
-            ("Data dasar asal", source.Dataset.Name),
-            ("Periode simulasi", Fmt.Period(p.MonthStart, p.MonthEnd)),
-            ("Kurs simulasi", fx + (fxMonths.Length > 0 ? $" · per bulan: {fxMonths}" : "")),
-            ("OP sebelum (Juta IDR)", Fmt.Mn(run.OpBase)),
-            ("OP sesudah (Juta IDR)", Fmt.Mn(run.OpSim)),
-            ("Diunduh", Fmt.Date(DateTime.Now)),
+            ("Simulation", $"#{run.Number} · {run.Name}"),
+            ("Notes", run.Notes ?? "-"),
+            ("Created", $"{Fmt.Date(run.CreatedAt)} by {run.CreatedBy}"),
+            ("Original base data", source.Dataset.Name),
+            ("Simulation period", Fmt.Period(p.MonthStart, p.MonthEnd)),
+            ("Exchange rate", fx + (fxMonths.Length > 0 ? $" · per month: {fxMonths}" : "")),
+            ("OP before (million IDR)", Fmt.Mn(run.OpBase)),
+            ("OP after (million IDR)", Fmt.Mn(run.OpSim)),
+            ("Downloaded", Fmt.Date(DateTime.Now)),
             ("", ""),
-            ("Perubahan model/set", "Δ qty per bulan · Δ harga")
+            ("Model/set changes", "Δ sales qty per month · Δ sales price")
         };
-        info.AddRange(p.Products.OrderBy(x => x.Key).Select(x => (x.Key, $"{Fmt.DeltaInt(x.Value.DQty)} unit/bulan · {Fmt.DeltaPct(x.Value.DPrice, 1)}")));
+        info.AddRange(p.Products.OrderBy(x => x.Key).Select(x => (x.Key, x.Value.HasMonthly
+            ? $"Δ qty per month: {string.Join(", ", Enumerable.Range(p.MonthStart, p.MonthEnd - p.MonthStart + 1).Select(m => $"{Fmt.Month(m)} {Fmt.DeltaInt(x.Value.QtyFor(m))}"))} (total {Fmt.DeltaInt(x.Value.QtyTotal(p.MonthStart, p.MonthEnd))}) · {Fmt.DeltaPct(x.Value.DPrice, 1)}"
+            : $"{Fmt.DeltaInt(x.Value.DQty)} units/month · {Fmt.DeltaPct(x.Value.DPrice, 1)}")));
 
-        var bytes = MpMapsExporter.Write(sim, $"MP Maps Simulasi #{run.Number} {run.Name}", info);
+        var bytes = MpMapsExporter.Write(sim, $"MP Maps Simulation #{run.Number} {run.Name}", info);
         var safe = string.Concat(run.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
         if (safe.Length > 80) safe = safe[..80];
-        return (bytes, $"MP Maps Simulasi #{run.Number} - {safe}.xlsx");
+        return (bytes, $"MP Maps Simulation #{run.Number} - {safe}.xlsx");
     }
 
     public Task<List<SimulationRun>> ListAsync(CancellationToken ct = default) =>
@@ -147,5 +156,5 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
     }
 
     public static SimulationResult ReadResult(SimulationRun run) =>
-        JsonSerializer.Deserialize<SimulationResult>(run.ResultJson, Json) ?? throw new InvalidDataException("Hasil simulasi rusak.");
+        JsonSerializer.Deserialize<SimulationResult>(run.ResultJson, Json) ?? throw new InvalidDataException("The simulation result is corrupted.");
 }

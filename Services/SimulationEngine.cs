@@ -3,10 +3,27 @@ using OperatingProfit.Web.Data;
 
 namespace OperatingProfit.Web.Services;
 
-/// <summary>Perubahan satu produk (set CU+CS atau model tunggal): ΔQty unit per bulan untuk tiap unit, ΔHarga pecahan (0,02 = +2%).</summary>
+/// <summary>
+/// Change for one product (CU+CS set or single model): ΔQty units per month for every unit, ΔPrice as a fraction (0.02 = +2%).
+/// DQtyMonth (12 values, index 0 = Apr) overrides DQty with a different qty change per month.
+/// </summary>
 public sealed record ProductChange(double DQty, double DPrice)
 {
-    [JsonIgnore] public bool IsZero => DQty == 0 && DPrice == 0;
+    public double[]? DQtyMonth { get; init; }
+
+    [JsonIgnore] public bool HasMonthly => DQtyMonth is { Length: 12 };
+    [JsonIgnore] public bool IsZero => DPrice == 0 && (HasMonthly ? DQtyMonth!.All(v => v == 0) : DQty == 0);
+
+    /// <summary>Qty change applied to the given month (1 = Apr … 12 = Mar).</summary>
+    public double QtyFor(int monthNo) => HasMonthly ? DQtyMonth![Math.Clamp(monthNo, 1, 12) - 1] : DQty;
+
+    /// <summary>Sum of the qty change over the months of a period.</summary>
+    public double QtyTotal(int monthStart, int monthEnd)
+    {
+        double t = 0;
+        for (var m = monthStart; m <= monthEnd; m++) t += QtyFor(m);
+        return t;
+    }
 }
 
 public sealed class SimulationInput
@@ -103,7 +120,7 @@ public static class SimulationEngine
 
     public static RowSim SimulateRow(CostRow r, ProductChange? ch, double fxBase, double fxSim)
     {
-        var qty = Math.Max(0, r.Qty + (ch?.DQty ?? 0));
+        var qty = Math.Max(0, r.Qty + (ch?.QtyFor(r.MonthNo) ?? 0));
         var price = r.Price * (1 + (ch?.DPrice ?? 0));
         var matUsd = fxBase != 0 ? r.MatUsd * fxSim / fxBase : r.MatUsd;
         var material = r.Material + (matUsd - r.MatUsd) + (price - r.Price) * r.ImportRatio;

@@ -11,19 +11,19 @@
     const status = document.getElementById('copyStatus');
     try {
       await navigator.clipboard.writeText(button.dataset.copy);
-      button.querySelector('[data-copy-label]').textContent = 'Tersalin';
-      status.textContent = 'Username dan password sementara berhasil disalin.';
+      button.querySelector('[data-copy-label]').textContent = 'Copied';
+      status.textContent = 'Username and temporary password copied.';
     } catch {
-      // Clipboard dapat tidak tersedia pada intranet HTTP. Sediakan seluruh teks untuk salin manual.
+      // The clipboard may be unavailable on an HTTP intranet. Provide the full text for manual copying.
       let text = document.getElementById('manualCredentials');
       if (!text) {
         text = document.createElement('textarea');
         text.id = 'manualCredentials'; text.className = 'input mono'; text.readOnly = true;
-        text.setAttribute('aria-label', 'Username dan password sementara untuk disalin');
+        text.setAttribute('aria-label', 'Username and temporary password to copy');
         button.after(text);
       }
       text.value = button.dataset.copy; text.focus(); text.select();
-      status.textContent = 'Salin otomatis tidak tersedia. Tekan Ctrl+C atau gunakan menu Salin untuk teks yang dipilih.';
+      status.textContent = 'Automatic copy is not available. Press Ctrl+C or use the Copy menu on the selected text.';
     }
   }));
 })();

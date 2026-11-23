@@ -24,7 +24,7 @@ public class UsersController(UserService users) : Controller
             var pwd = generated ? UserService.GeneratePassword() : password!;
             var user = await users.CreateAsync(userName ?? "", displayName ?? "", role ?? AppUser.RoleFinance, pwd, mustChange: true, User.DisplayName(), ct);
             TempData["Credential"] = $"{user.UserName}\n{pwd}\n{user.DisplayName}\n{user.Role}";
-            TempData["Flash"] = $"Akun {user.Role} \"{user.UserName}\" dibuat. Berikan password sementara ke pengguna; password wajib diganti saat login pertama.";
+            TempData["Flash"] = $"{user.Role} account \"{user.UserName}\" created. Give the temporary password to the user; it must be changed at the first sign-in.";
         }
         catch (InvalidOperationException ex)
         {
@@ -43,7 +43,7 @@ public class UsersController(UserService users) : Controller
         var pwd = await users.ResetPasswordAsync(id, ct);
         var u = await users.FindAsync(id, ct);
         TempData["Credential"] = $"{u!.UserName}\n{pwd}\n{u.DisplayName}\n{u.Role}";
-        return $"Password \"{u.UserName}\" direset. Sesi aktif akun itu otomatis keluar.";
+        return $"Password of \"{u.UserName}\" reset. Active sessions of that account were signed out.";
     });
 
     [HttpPost("/pengguna/{id:int}/status")]
@@ -51,7 +51,7 @@ public class UsersController(UserService users) : Controller
     public Task<IActionResult> Status(int id, bool active, CancellationToken ct) => Do(async () =>
     {
         await users.SetActiveAsync(id, active, User.UserId() ?? 0, ct);
-        return active ? "Akun diaktifkan." : "Akun dinonaktifkan dan tidak bisa login.";
+        return active ? "Account activated." : "Account deactivated; it can no longer sign in.";
     });
 
     [HttpPost("/pengguna/{id:int}/peran")]
@@ -59,7 +59,7 @@ public class UsersController(UserService users) : Controller
     public Task<IActionResult> Role(int id, string role, CancellationToken ct) => Do(async () =>
     {
         await users.SetRoleAsync(id, role, User.UserId() ?? 0, ct);
-        return $"Peran diubah menjadi {role}.";
+        return $"Role changed to {role}.";
     });
 
     [HttpPost("/pengguna/{id:int}/hapus")]
@@ -67,7 +67,7 @@ public class UsersController(UserService users) : Controller
     public Task<IActionResult> Delete(int id, CancellationToken ct) => Do(async () =>
     {
         await users.DeleteAsync(id, User.UserId() ?? 0, ct);
-        return "Akun dihapus.";
+        return "Account deleted.";
     });
 
     private async Task<IActionResult> Do(Func<Task<string>> action)

@@ -56,9 +56,9 @@ public class PerbandinganController(SimulationService sims) : Controller
     public async Task<IActionResult> Hapus(int id, CancellationToken ct)
     {
         var run = await sims.GetAsync(id, ct);
-        if (run is null) TempData["Error"] = "Log simulasi tidak ditemukan atau sudah dihapus.";
-        else if (!User.CanDelete(run)) TempData["Error"] = "Hanya admin atau pembuat simulasi yang bisa menghapus log ini.";
-        else if (await sims.DeleteAsync(id, ct)) TempData["Flash"] = "Log simulasi dihapus.";
+        if (run is null) TempData["Error"] = "The simulation log was not found or has been deleted.";
+        else if (!User.CanDelete(run)) TempData["Error"] = "Only an admin or the author of the simulation can delete this log.";
+        else if (await sims.DeleteAsync(id, ct)) TempData["Flash"] = "Simulation log deleted.";
         return RedirectToAction(nameof(Index), new { tab = "log" });
     }
 }

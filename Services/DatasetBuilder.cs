@@ -106,7 +106,7 @@ public static class DatasetBuilder
                     issues.Add(new DatasetIssue
                     {
                         Severity = "Error", Code = "FX_DIFFERENT", MonthNo = m.MonthNo,
-                        Message = $"{Fmt.Month(m.MonthNo)}: kurs dasar berbeda antar file ({acc.FxBase:N0} vs {m.FxBase:N0} di {name}). Kedua line harus memakai kurs yang sama."
+                        Message = $"{Fmt.Month(m.MonthNo)}: the base FX differs between files ({acc.FxBase:N0} vs {m.FxBase:N0} in {name}). Both lines must use the same FX."
                     });
                 acc.TotalQty += m.TotalQty;
                 acc.TotalSales += m.TotalSales;
@@ -134,7 +134,7 @@ public static class DatasetBuilder
                 issues.Add(new DatasetIssue
                 {
                     Severity = "Warning", Code = "DUPLICATE_FILE",
-                    Message = $"[{name}] {names.Count} model sudah ada di file sebelumnya dan diabaikan: {string.Join(", ", names.Take(6))}{(names.Count > 6 ? ", …" : "")}"
+                    Message = $"[{name}] {names.Count} models already exist in the previous file and were ignored: {string.Join(", ", names.Take(6))}{(names.Count > 6 ? ", …" : "")}"
                 });
             }
         }

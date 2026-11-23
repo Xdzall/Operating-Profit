@@ -61,13 +61,13 @@ public sealed class UserService(AppDbContext db, IMemoryCache cache)
     public static string NormalizeUserName(string? s) => (s ?? "").Trim().ToLowerInvariant();
 
     public static string? ValidateUserName(string userName) =>
-        userName.Length is < 3 or > 60 ? "Username 3–60 karakter."
-        : !userName.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-') ? "Username hanya boleh huruf, angka, titik, garis bawah, dan tanda minus."
+        userName.Length is < 3 or > 60 ? "Username must be 3–60 characters."
+        : !userName.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-') ? "Username may only contain letters, digits, dot, underscore and hyphen."
         : null;
 
     public static string? ValidatePassword(string? password) =>
-        string.IsNullOrEmpty(password) || password.Length < MinPasswordLength ? $"Password minimal {MinPasswordLength} karakter."
-        : password.Length > 128 ? "Password maksimal 128 karakter."
+        string.IsNullOrEmpty(password) || password.Length < MinPasswordLength ? $"Password must be at least {MinPasswordLength} characters."
+        : password.Length > 128 ? "Password must be at most 128 characters."
         : null;
 
     /// <summary>Password sementara 12 karakter tanpa huruf yang mirip (0/O, 1/l/I).</summary>
@@ -82,8 +82,8 @@ public sealed class UserService(AppDbContext db, IMemoryCache cache)
         userName = NormalizeUserName(userName);
         if (ValidateUserName(userName) is { } e1) throw new InvalidOperationException(e1);
         if (ValidatePassword(password) is { } e2) throw new InvalidOperationException(e2);
-        if (role is not (AppUser.RoleAdmin or AppUser.RoleFinance)) throw new InvalidOperationException("Peran tidak dikenal.");
-        if (await db.Users.AnyAsync(u => u.UserName == userName, ct)) throw new InvalidOperationException($"Username \"{userName}\" sudah dipakai.");
+        if (role is not (AppUser.RoleAdmin or AppUser.RoleFinance)) throw new InvalidOperationException("Unknown role.");
+        if (await db.Users.AnyAsync(u => u.UserName == userName, ct)) throw new InvalidOperationException($"Username \"{userName}\" is already taken.");
 
         var user = new AppUser
         {
@@ -135,11 +135,11 @@ public sealed class UserService(AppDbContext db, IMemoryCache cache)
 
     public async Task ChangePasswordAsync(int id, string current, string next, CancellationToken ct = default)
     {
-        var user = await FindAsync(id, ct) ?? throw new KeyNotFoundException("Akun tidak ditemukan.");
+        var user = await FindAsync(id, ct) ?? throw new KeyNotFoundException("Account not found.");
         if (Hasher.VerifyHashedPassword(user, user.PasswordHash, current ?? "") == PasswordVerificationResult.Failed)
-            throw new InvalidOperationException("Password lama salah.");
+            throw new InvalidOperationException("The current password is incorrect.");
         if (ValidatePassword(next) is { } e) throw new InvalidOperationException(e);
-        if (next == current) throw new InvalidOperationException("Password baru harus berbeda dari password lama.");
+        if (next == current) throw new InvalidOperationException("The new password must differ from the current password.");
         user.PasswordHash = Hasher.HashPassword(user, next);
         user.MustChangePassword = false;
         Touch(user);
@@ -149,7 +149,7 @@ public sealed class UserService(AppDbContext db, IMemoryCache cache)
     /// <summary>Admin mengganti password akun lain dengan password sementara baru; mengembalikan password itu.</summary>
     public async Task<string> ResetPasswordAsync(int id, CancellationToken ct = default)
     {
-        var user = await FindAsync(id, ct) ?? throw new KeyNotFoundException("Akun tidak ditemukan.");
+        var user = await FindAsync(id, ct) ?? throw new KeyNotFoundException("Account not found.");
         var password = GeneratePassword();
         user.PasswordHash = Hasher.HashPassword(user, password);
         user.MustChangePassword = true;
@@ -162,8 +162,8 @@ public sealed class UserService(AppDbContext db, IMemoryCache cache)
 
     public async Task SetActiveAsync(int id, bool active, int actingUserId, CancellationToken ct = default)
     {
-        var user = await FindAsync(id, ct) ?? throw new KeyNotFoundException("Akun tidak ditemukan.");
-        if (user.Id == actingUserId && !active) throw new InvalidOperationException("Anda tidak bisa menonaktifkan akun sendiri.");
+        var user = await FindAsync(id, ct) ?? throw new KeyNotFoundException("Account not found.");
+        if (user.Id == actingUserId && !active) throw new InvalidOperationException("You cannot deactivate your own account.");
         if (!active && user.Role == AppUser.RoleAdmin) await EnsureAnotherAdminAsync(user.Id, ct);
         user.IsActive = active;
         Touch(user);
@@ -172,10 +172,10 @@ public sealed class UserService(AppDbContext db, IMemoryCache cache)
 
     public async Task SetRoleAsync(int id, string role, int actingUserId, CancellationToken ct = default)
     {
-        if (role is not (AppUser.RoleAdmin or AppUser.RoleFinance)) throw new InvalidOperationException("Peran tidak dikenal.");
-        var user = await FindAsync(id, ct) ?? throw new KeyNotFoundException("Akun tidak ditemukan.");
+        if (role is not (AppUser.RoleAdmin or AppUser.RoleFinance)) throw new InvalidOperationException("Unknown role.");
+        var user = await FindAsync(id, ct) ?? throw new KeyNotFoundException("Account not found.");
         if (user.Role == role) return;
-        if (user.Id == actingUserId) throw new InvalidOperationException("Anda tidak bisa mengubah peran akun sendiri.");
+        if (user.Id == actingUserId) throw new InvalidOperationException("You cannot change the role of your own account.");
         if (user.Role == AppUser.RoleAdmin) await EnsureAnotherAdminAsync(user.Id, ct);
         user.Role = role;
         Touch(user);
@@ -184,8 +184,8 @@ public sealed class UserService(AppDbContext db, IMemoryCache cache)
 
     public async Task DeleteAsync(int id, int actingUserId, CancellationToken ct = default)
     {
-        var user = await FindAsync(id, ct) ?? throw new KeyNotFoundException("Akun tidak ditemukan.");
-        if (user.Id == actingUserId) throw new InvalidOperationException("Anda tidak bisa menghapus akun sendiri.");
+        var user = await FindAsync(id, ct) ?? throw new KeyNotFoundException("Account not found.");
+        if (user.Id == actingUserId) throw new InvalidOperationException("You cannot delete your own account.");
         if (user.Role == AppUser.RoleAdmin) await EnsureAnotherAdminAsync(user.Id, ct);
         db.Users.Remove(user);
         await db.SaveChangesAsync(ct);
@@ -195,7 +195,7 @@ public sealed class UserService(AppDbContext db, IMemoryCache cache)
     private async Task EnsureAnotherAdminAsync(int exceptId, CancellationToken ct)
     {
         if (!await db.Users.AnyAsync(u => u.Id != exceptId && u.Role == AppUser.RoleAdmin && u.IsActive, ct))
-            throw new InvalidOperationException("Harus ada minimal satu admin aktif lain.");
+            throw new InvalidOperationException("There must be at least one other active admin.");
     }
 
     private void Touch(AppUser user)

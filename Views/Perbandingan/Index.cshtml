@@ -1,11 +1,15 @@
 @model CompareViewModel
+@using System.Globalization
 @{
-    ViewData["Title"] = "Perbandingan simulasi";
-    ViewData["Subtitle"] = "Lihat perubahan laba dari setiap simulasi.";
+    ViewData["Title"] = "Simulation comparison"; ViewData["PageIcon"] = "columns-2";
+    ViewData["Subtitle"] = "Review the profit impact of every saved simulation.";
     ViewData["Nav"] = "compare";
     var run = Model.Run;
     var r = Model.Result;
     var tab = Model.Tab is "ringkasan" or "tabel" or "log" ? Model.Tab : "ringkasan";
+    if (run is null || r is null) tab = "log";
+    ViewData["Tab"] = tab;
+    var inv = CultureInfo.InvariantCulture;
 }
 @functions {
     public sealed record CmpRow(string Title, string Sub, string Search, string Series, string Customer, string Region, string Unit, bool Changed,
@@ -17,208 +21,233 @@
         public double PriceS => QtyS != 0 ? SalesS * 1e6 / QtyS : 0;
         public double MpB => SalesB - MatB - DseB;
         public double MpS => SalesS - MatS - DseS;
+        public double OpPctB => SalesB != 0 ? OpB / SalesB : 0;
+        public double OpPctS => SalesS != 0 ? OpS / SalesS : 0;
     }
 
-    // Kelompok kolom tabel berdampingan. Col null = kolom utama (selalu tampil); lainnya diatur lewat "Atur kolom".
-    private static readonly (string Label, string? Unit, string? Col)[] Groups =
+    /// <summary>Profit sign colour: profit green, loss red.</summary>
+    private static string Sign(double v) => v > 0.05 ? "tone-up" : v < -0.05 ? "tone-down" : "";
+
+    private static string F(double v, string kind) => kind switch
+    {
+        "int" => Fmt.Int(v),
+        "price" => v != 0 ? Fmt.Int(v) : "–",
+        "pct" => Fmt.Pct(v, 1),
+        _ => Fmt.Mn(v)
+    };
+
+    private static string D(double b, double s, string kind) => kind switch
+    {
+        "int" => Fmt.DeltaInt(s - b),
+        "price" => b != 0 && s != 0 ? Fmt.DeltaInt(s - b) : "",
+        "pct" => Fmt.DeltaPct(s - b, 1),
+        _ => Fmt.Delta(s - b)
+    };
+
+    // Metric columns shared by the Before and After tables. Col null = always visible; others via "Columns".
+    private static readonly (string Label, string Unit, string? Col, string Kind, bool Cost)[] Metrics =
     [
-        ("Qty", "unit", null), ("Harga rata²", "IDR / unit", "harga"), ("Sales", "juta IDR", null), ("Material", "juta IDR", "mat"),
-        ("DSE", "juta IDR", "dse"), ("Marginal profit", "juta IDR", null), ("Labor & fixed", "juta IDR", "lf"),
-        ("Operating profit", "juta IDR", null), ("OP %", "dari sales", "oppct")
+        ("Qty", "units", null, "int", false), ("Sales price", "average, IDR / unit", "harga", "price", false), ("Sales amount", "million IDR", null, "mn", false),
+        ("Material cost", "million IDR", "mat", "mn", true), ("DSE", "direct selling expense, million IDR", "dse", "mn", true), ("Marginal profit", "million IDR", null, "mn", false),
+        ("Fixed cost", "labor + other fixed, million IDR", "lf", "mn", true), ("Operating profit", "million IDR", null, "op", false), ("OP %", "OP ÷ sales amount", "oppct", "pct", false)
     ];
 
-    /// <summary>Tiga sel satu kelompok: sebelum, sesudah, selisih.</summary>
-    private void Cells(double b, double s, string kind, string? col, bool cost = false)
+    private static (double B, double S)[] Values(CmpRow m) =>
+    [
+        (m.QtyB, m.QtyS), (m.PriceB, m.PriceS), (m.SalesB, m.SalesS), (m.MatB, m.MatS), (m.DseB, m.DseS),
+        (m.MpB, m.MpS), (m.LfB, m.LfS), (m.OpB, m.OpS), (m.OpPctB, m.OpPctS)
+    ];
+}
+
+@section PageActions {
+    @if (run is not null && r is not null)
     {
-        var c = col is null ? "" : "col-" + col;
-        var d = s - b;
-        switch (kind)
-        {
-            case "blank":
-                <td class="num bl @c"></td><td class="num @c"></td><td class="num col-selisih @c"></td>
-                break;
-            case "int":
-                <td class="num bl @c">@Fmt.Int(b)</td><td class="num @c">@Fmt.Int(s)</td><td class="num col-selisih @c @Fmt.Tone(d)">@Fmt.DeltaInt(d)</td>
-                break;
-            case "price":
-                <td class="num bl @c">@(b != 0 ? Fmt.Int(b) : "–")</td><td class="num @c">@(s != 0 ? Fmt.Int(s) : "–")</td>
-                <td class="num col-selisih @c @(b != 0 && s != 0 ? Fmt.Tone(d) : "")">@(b != 0 && s != 0 ? Fmt.DeltaInt(d) : "–")</td>
-                break;
-            case "pct":
-                <td class="num bl muted @c">@Fmt.Pct(b, 1)</td><td class="num @c">@Fmt.Pct(s, 1)</td><td class="num col-selisih @c @Fmt.Tone(d * 100)">@Fmt.DeltaPct(d, 1)</td>
-                break;
-            case "op":
-                <td class="num bl @c @(b < 0 ? "tone-down" : "")">@Fmt.Mn(b)</td><td class="num strong @c @(s < 0 ? "tone-down" : "")">@Fmt.Mn(s)</td>
-                <td class="num strong col-selisih @c @Fmt.Tone(d)">@Fmt.Delta(d)</td>
-                break;
-            default:
-                <td class="num bl @c">@Fmt.Mn(b)</td><td class="num @c">@Fmt.Mn(s)</td><td class="num col-selisih @c @Fmt.Tone(d, cost)">@Fmt.Delta(d)</td>
-                break;
-        }
+        <label class="field"><span class="sr-only">Choose simulation</span>
+            <select class="input" data-run-select aria-label="Choose simulation">
+            @foreach (var l in Model.Logs)
+            {
+                <option value="@Url.Content($"~/perbandingan/{l.Id}")" selected="@(l.Id == run.Id)">#@l.Number · @l.Name</option>
+            }
+            </select>
+        </label>
+        <a class="btn btn-outline" href="~/simulasi?dari=@run.Id">@Icons.Get("edit", 15) Edit again</a>
+        <a class="btn btn-outline" href="~/perbandingan/@run.Id/unduh" title="MP Maps-structured Excel file with the simulated data">@Icons.Get("download", 15) Download Excel</a>
+        <form class="inline" method="post" action="~/data/dari-simulasi"
+              data-confirm="Make &quot;@run.Name&quot; the active base data? Next simulations will be compared against this result. The previous base data is kept."
+              data-confirm-title="Make base data" data-confirm-yes="Make base data">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="runId" value="@run.Id" />
+            <input type="hidden" name="back" value="perbandingan" />
+            <button class="btn btn-primary" type="submit">@Icons.Get("database", 15) Make base data</button>
+        </form>
     }
 }
 
-<nav class="workflow" aria-label="Alur simulasi">
-    <ol>
-        <li><a href="~/data"><span class="step-number">1</span> Data dasar</a></li>
-        <li><a href="~/simulasi"><span class="step-number">2</span> Simulasi</a></li>
-        <li class="current"><a href="~/perbandingan" aria-current="step"><span class="step-number">3</span> Perbandingan</a></li>
-    </ol>
-    <span class="workflow-note">Tinjau hasil simulasi tersimpan</span>
-</nav>
-<div class="compare-page stack">
+<div class="stack">
 @if (Model.Logs.Count == 0)
 {
     <div class="card empty">
         @Icons.Get("compare", 34)
-        <h2>Belum ada perbandingan</h2>
-        <p>Simpan simulasi untuk membandingkan hasil laba.</p>
-        <a class="btn btn-primary" href="~/simulasi">@Icons.Get("sliders", 16) Buat simulasi</a>
+        <h2>No comparisons yet</h2>
+        <p>Save a simulation to compare its profit result.</p>
+        <a class="btn btn-primary" href="~/simulasi">@Icons.Get("sliders", 16) Create simulation</a>
     </div>
 }
 else
 {
-
 @if (run is not null && r is not null)
 {
     var p = Model.Parameters!;
     var dOp = r.Sim.Op - r.Base.Op;
-    var fxLabel = p.FxGlobal is > 0 ? Fmt.Int(p.FxGlobal.Value) : "Kurs dasar";
+    var fxLabel = p.FxGlobal is > 0 ? "Exchange rate " + Fmt.Int(p.FxGlobal.Value) : "Base exchange rate";
     var fxCustom = p.FxMonth.Count(x => x is > 0);
+    var months = p.MonthEnd - p.MonthStart + 1;
 
-    <section class="card run-context">
-        <div class="card-head">
-            <div class="context-title">
-                <div class="eyebrow">Simulasi terpilih · Log #@run.Number</div>
-                <h2>@run.Name</h2>
-                <p>Dibuat @Fmt.Date(run.CreatedAt) oleh @run.CreatedBy</p>
-            </div>
-            <div class="actions run-actions">
-                <label class="field">Pilih simulasi
-                    <select class="input" data-run-select>
-                    @foreach (var l in Model.Logs)
-                    {
-                        <option value="@Url.Content($"~/perbandingan/{l.Id}")" selected="@(l.Id == run.Id)">#@l.Number · @l.Name</option>
-                    }
-                    </select>
-                </label>
-                <a class="btn btn-outline" href="~/simulasi?dari=@run.Id">@Icons.Get("edit", 15) Edit ulang</a>
-                <a class="btn btn-outline" href="~/perbandingan/@run.Id/unduh" title="File Excel bersusunan MP Maps berisi data sesudah simulasi">@Icons.Get("download", 15) Unduh Excel MP Maps</a>
-                <form class="inline" method="post" action="~/data/dari-simulasi"
-                      data-confirm="Jadikan &quot;@run.Name&quot; sebagai data dasar aktif? Simulasi berikutnya akan dibandingkan terhadap hasil simulasi ini. Data dasar lama tetap tersimpan."
-                      data-confirm-title="Jadikan data dasar" data-confirm-yes="Jadikan data dasar">
-                    @Html.AntiForgeryToken()
-                    <input type="hidden" name="runId" value="@run.Id" />
-                    <input type="hidden" name="back" value="perbandingan" />
-                    <button class="btn btn-outline" type="submit">@Icons.Get("database", 15) Jadikan data dasar</button>
-                </form>
-            </div>
-        </div>
-        <div class="card-body context-meta">
-            <div class="dataset-source"><span class="muted">Data dasar</span><b>@(run.Dataset?.Name ?? "—")</b>
-                @if (run.Dataset is { IsActive: false }) { <span class="pill pill-warn">Data dasar sudah diganti</span> }
-            </div>
-            <div class="row context-chips">
-                <span class="chip">@Icons.Get("calendar", 14) @Fmt.Period(p.MonthStart, p.MonthEnd)</span>
-                <span class="chip">@Icons.Get("coins", 14) Kurs @fxLabel@(fxCustom > 0 ? $" · {fxCustom} bulan khusus" : "")</span>
-                <span class="chip">@Icons.Get("box", 14) @p.Products.Count model/set disimulasikan</span>
-            </div>
-            @if (!string.IsNullOrEmpty(run.Notes)) { <p class="small muted context-notes">@run.Notes</p> }
-        </div>
-    </section>
+    // The selected log is described in the top bar (subtitle + chips) instead of a separate card.
+    ViewData["Subtitle"] = $"Log #{run.Number} · {run.Name} · {p.Products.Count} {(p.Products.Count == 1 ? "model/set" : "models/sets")} · by {run.CreatedBy}, {Fmt.Date(run.CreatedAt)} · base {run.Dataset?.Name ?? "—"}"
+                           + (string.IsNullOrEmpty(run.Notes) ? "" : " · " + run.Notes);
+    var chips = new List<(string Icon, string Text, string Title, string Cls)>
+    {
+        ("calendar", $"{Fmt.Period(p.MonthStart, p.MonthEnd)} · {months} {(months == 1 ? "month" : "months")}", "Simulation period", ""),
+        ("coins", fxLabel + (fxCustom > 0 ? $" · {fxCustom} custom" : ""), fxCustom > 0 ? $"{fxCustom} months use their own exchange rate" : "Exchange rate (IDR / USD) used by this simulation", ""),
+    };
+    if (run.Dataset is { IsActive: false }) chips.Add(("alert", "Base data replaced", "The base data of this log is no longer the active base data", "warn"));
+    ViewData["TopbarChips"] = chips;
 
-    <section class="card kpis comparison-kpis">
-        <div class="kpi">
-            <div class="kpi-label">Laba simulasi</div>
-            <div class="kpi-value">@Fmt.Mn(r.Sim.Op)</div>
-            <div class="kpi-sub">Juta IDR · margin @Fmt.Pct(r.Sim.OpPct)</div>
+    <section class="kpi-grid" aria-label="Comparison results">
+        <div class="kpi-card">
+            <div class="kpi-head"><span class="kpi-label">Simulated OP</span><span class="kpi-icon">@Icons.Get("trending-up", 15)</span></div>
+            <div class="kpi-value @Sign(r.Sim.Op)">@Fmt.Mn(r.Sim.Op)</div>
+            <div class="kpi-foot"><span class="delta @Fmt.Tone(dOp)">@(dOp > 0.05 ? "↑ " : dOp < -0.05 ? "↓ " : "")@Fmt.Delta(dOp)</span><span>Million IDR · OP % @Fmt.Pct(r.Sim.OpPct)</span></div>
         </div>
-        <div class="kpi">
-            <div class="kpi-label">Perubahan laba</div>
+        <div class="kpi-card">
+            <div class="kpi-head"><span class="kpi-label">OP change</span><span class="kpi-icon">@Icons.Get("chart", 15)</span></div>
             <div class="kpi-value @Fmt.Tone(dOp)">@Fmt.Delta(dOp)</div>
-            <div class="kpi-sub">Juta IDR dari laba dasar</div>
+            <div class="kpi-foot">
+                @if (Math.Abs(r.Base.Op) > 0.05) { <span class="delta @Fmt.Tone(dOp)">@Fmt.DeltaPct(dOp / Math.Abs(r.Base.Op), 1)</span> }
+                <span>Million IDR vs base OP</span></div>
         </div>
-        <div class="kpi">
-            <div class="kpi-label">Laba dasar</div>
-            <div class="kpi-value">@Fmt.Mn(r.Base.Op)</div>
-            <div class="kpi-sub">Juta IDR · margin @Fmt.Pct(r.Base.OpPct)</div>
+        <div class="kpi-card">
+            <div class="kpi-head"><span class="kpi-label">Base OP</span><span class="kpi-icon">@Icons.Get("database", 15)</span></div>
+            <div class="kpi-value @Sign(r.Base.Op)">@Fmt.Mn(r.Base.Op)</div>
+            <div class="kpi-foot"><span>Million IDR · OP % @Fmt.Pct(r.Base.OpPct)</span></div>
         </div>
-        <div class="kpi">
-            <div class="kpi-label">Penjualan simulasi</div>
+        <div class="kpi-card">
+            <div class="kpi-head"><span class="kpi-label">Sales amount</span><span class="kpi-icon">@Icons.Get("coins", 15)</span></div>
             <div class="kpi-value">@Fmt.Mn(r.Sim.Sales)</div>
-            <div class="kpi-sub">Juta IDR · <span class="@Fmt.Tone(r.Sim.Sales - r.Base.Sales)">@Fmt.Delta(r.Sim.Sales - r.Base.Sales)</span></div>
+            <div class="kpi-foot"><span class="delta @Fmt.Tone(r.Sim.Sales - r.Base.Sales)">@Fmt.Delta(r.Sim.Sales - r.Base.Sales)</span><span>Million IDR · base @Fmt.Mn(r.Base.Sales)</span></div>
         </div>
     </section>
+}
 
-    <div class="segments compare-tabs" data-tabs>
-        <button type="button" class="segment @(tab == "ringkasan" ? "active" : "")" data-tab="ringkasan">
-            <span class="seg-icon">@Icons.Get("chart", 17)</span><span><b>Ringkasan</b><small>P&L, jembatan, per bulan</small></span>
-        </button>
-        <button type="button" class="segment @(tab == "tabel" ? "active" : "")" data-tab="tabel">
-            <span class="seg-icon">@Icons.Get("table", 17)</span><span><b>Sebelum & sesudah</b></span>
-        </button>
-        <button type="button" class="segment @(tab == "log" ? "active" : "")" data-tab="log">
-            <span class="seg-icon">@Icons.Get("history", 17)</span><span><b>Riwayat</b></span>
-        </button>
+    <div class="card tab-card">
+        <div class="tabs" data-tabs>
+            @if (run is not null && r is not null)
+            {
+                <button type="button" class="tab @(tab == "ringkasan" ? "active" : "")" data-tab="ringkasan">@Icons.Get("chart-column", 15) Summary</button>
+                <button type="button" class="tab @(tab == "tabel" ? "active" : "")" data-tab="tabel">@Icons.Get("table-2", 15) Before & after</button>
+            }
+            <button type="button" class="tab @(tab == "log" ? "active" : "")" data-tab="log">@Icons.Get("history", 15) History <span class="tab-count">@Model.Logs.Count</span></button>
+        </div>
+        <span class="tab-card-note">Values in million IDR</span>
     </div>
 
-    @* ---------------- Ringkasan ---------------- *@
+@if (run is not null && r is not null)
+{
+    var p = Model.Parameters!;
+    var period = Fmt.Period(p.MonthStart, p.MonthEnd);
+
+    @* ---------------- Summary ---------------- *@
     <div data-panel="ringkasan" class="stack @(tab == "ringkasan" ? "" : "hidden")">
         <div class="compare-summary-grid">
-            <section class="card">
-                <div class="card-head"><div><h2>Laba rugi periode @Fmt.Period(p.MonthStart, p.MonthEnd)</h2><p>Juta IDR · qty dalam unit CU+CS</p></div></div>
-                <div class="table-wrap" tabindex="0" role="region" aria-label="Tabel perbandingan">
+            <section class="card fill-card">
+                <div class="card-head"><div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("receipt", 16)</span>Profit & loss · @period</h2><p>Million IDR · qty in CU + CS units</p></div><span class="pill pill-gray">Same lines as MP Maps</span></div>
+                <div class="table-wrap">
                     <table class="tbl">
-                        <thead><tr><th>Uraian</th><th class="num">Sebelum</th><th class="num">Sesudah</th><th class="num">Selisih</th><th class="num">%</th></tr></thead>
+                        <thead><tr><th>Line item</th><th class="num">Before</th><th class="num">After</th><th class="num">Change</th><th class="num">%</th></tr></thead>
                         <tbody>
                         @{
-                            var lines = new (string Name, double B, double S, bool Cost, bool Strong)[]
+                            // Same lines and order as the MP Maps total columns: Qty, Sales Amount, Material Cost, Direct Selling, Marginal Profit, Fixed Cost, Operating Profit.
+                            var lines = new (string Name, double B, double S, bool Cost, bool Strong, bool Indent)[]
                             {
-                                ("Qty (unit)", r.Base.Qty, r.Sim.Qty, false, false),
-                                ("Sales", r.Base.Sales, r.Sim.Sales, false, true),
-                                ("Material", r.Base.Material, r.Sim.Material, true, false),
-                                ("Direct selling expense", r.Base.Dse, r.Sim.Dse, true, false),
-                                ("Marginal profit", r.Base.MarginalProfit, r.Sim.MarginalProfit, false, true),
-                                ("Labor", r.Base.Labor, r.Sim.Labor, true, false),
-                                ("Fixed cost lain", r.Base.FixedOther, r.Sim.FixedOther, true, false),
-                                ("Operating profit", r.Base.Op, r.Sim.Op, false, true)
+                                ("Sales qty (units)", r.Base.Qty, r.Sim.Qty, false, false, false),
+                                ("Sales amount", r.Base.Sales, r.Sim.Sales, false, true, false),
+                                ("Material cost", r.Base.Material, r.Sim.Material, true, false, false),
+                                ("Direct selling expense", r.Base.Dse, r.Sim.Dse, true, false, false),
+                                ("Marginal profit", r.Base.MarginalProfit, r.Sim.MarginalProfit, false, true, false),
+                                ("Fixed cost", r.Base.Labor + r.Base.FixedOther, r.Sim.Labor + r.Sim.FixedOther, true, false, false),
+                                ("Permanent labor cost", r.Base.Labor, r.Sim.Labor, true, false, true),
+                                ("Other fixed cost", r.Base.FixedOther, r.Sim.FixedOther, true, false, true),
+                                ("Operating profit", r.Base.Op, r.Sim.Op, false, true, false)
                             };
+                            double MpPct(double mp, double sales) => sales != 0 ? mp / sales : 0;
                         }
                         @foreach (var l in lines)
                         {
                             var diff = l.S - l.B;
-                            var isQty = l.Name.StartsWith("Qty");
-                            <tr class="@(l.Name == "Operating profit" ? "total" : "")">
-                                <td class="@(l.Strong ? "strong" : "")">@l.Name</td>
-                                <td class="num">@(isQty ? Fmt.Int(l.B) : Fmt.Mn(l.B))</td>
-                                <td class="num">@(isQty ? Fmt.Int(l.S) : Fmt.Mn(l.S))</td>
+                            var isQty = l.Name.StartsWith("Sales qty");
+                            var isOp = l.Name == "Operating profit";
+                            <tr class="@(isOp ? "total" : l.Indent ? "sub" : "")">
+                                <td class="@(l.Strong ? "strong" : "") @(l.Indent ? "indent" : "")">@l.Name</td>
+                                <td class="num @(isOp ? Sign(l.B) : "muted")">@(isQty ? Fmt.Int(l.B) : Fmt.Mn(l.B))</td>
+                                <td class="num @(isOp ? Sign(l.S) : "")">@(isQty ? Fmt.Int(l.S) : Fmt.Mn(l.S))</td>
                                 <td class="num @Fmt.Tone(diff, l.Cost)">@(isQty ? Fmt.DeltaInt(diff) : Fmt.Delta(diff))</td>
-                                <td class="num muted">@(l.B != 0 ? Fmt.DeltaPct(diff / Math.Abs(l.B), 1) : "–")</td>
+                                <td class="num caption">@(l.B != 0 ? Fmt.DeltaPct(diff / Math.Abs(l.B), 1) : "–")</td>
                             </tr>
+                            if (l.Name == "Marginal profit")
+                            {
+                                var mpB = MpPct(r.Base.MarginalProfit, r.Base.Sales); var mpS = MpPct(r.Sim.MarginalProfit, r.Sim.Sales);
+                                <tr class="sub"><td class="indent">MP %</td><td class="num">@Fmt.Pct(mpB)</td><td class="num">@Fmt.Pct(mpS)</td><td class="num @Fmt.Tone((mpS - mpB) * 100)">@Fmt.DeltaPct(mpS - mpB)</td><td></td></tr>
+                            }
                         }
-                        <tr class="sub"><td>OP % sales</td><td class="num">@Fmt.Pct(r.Base.OpPct)</td><td class="num">@Fmt.Pct(r.Sim.OpPct)</td><td class="num">@Fmt.DeltaPct(r.Sim.OpPct - r.Base.OpPct)</td><td></td></tr>
+                        <tr class="sub"><td>OP %</td><td class="num">@Fmt.Pct(r.Base.OpPct)</td><td class="num">@Fmt.Pct(r.Sim.OpPct)</td><td class="num @Fmt.Tone((r.Sim.OpPct - r.Base.OpPct) * 100)">@Fmt.DeltaPct(r.Sim.OpPct - r.Base.OpPct)</td><td></td></tr>
                         </tbody>
                     </table>
                 </div>
             </section>
 
             <section class="card">
-                <div class="card-head"><div><h2>Penyebab perubahan laba</h2></div></div>
+                <div class="card-head"><div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("chart-bar", 16)</span>Profit bridge</h2><p>OP before → after · million IDR</p></div></div>
                 <div class="card-body">
-                    <div class="kv"><span>OP sebelum</span><b>@Fmt.Mn(r.Base.Op)</b></div>
-                    <div class="kv"><span>Efek volume (qty)</span><b class="@Fmt.Tone(r.Bridge.Volume)">@Fmt.Delta(r.Bridge.Volume)</b></div>
-                    <div class="kv"><span>Efek harga jual</span><b class="@Fmt.Tone(r.Bridge.Price)">@Fmt.Delta(r.Bridge.Price)</b></div>
-                    <div class="kv"><span>Efek import charge</span><b class="@Fmt.Tone(r.Bridge.ImportCharge)">@Fmt.Delta(r.Bridge.ImportCharge)</b></div>
-                    <div class="kv"><span>Efek kurs USD</span><b class="@Fmt.Tone(r.Bridge.Fx)">@Fmt.Delta(r.Bridge.Fx)</b></div>
-                    <div class="kv total"><span>OP sesudah</span><b class="@(r.Sim.Op >= 0 ? "tone-up" : "tone-down")">@Fmt.Mn(r.Sim.Op)</b></div>
-                    <div class="section-title changed-models-title"><h3>Model yang disimulasikan</h3><span>@p.Products.Count item</span></div>
-                    <div class="table-wrap changed-models" tabindex="0" role="region" aria-label="Model yang disimulasikan">
-                        <table class="tbl">
-                            <thead><tr><th>Model / set</th><th class="num">Δ Qty/bln</th><th class="num">Δ Harga</th></tr></thead>
+                    @{
+                        var s0 = r.Base.Op; var s1 = s0 + r.Bridge.Volume; var s2 = s1 + r.Bridge.Price; var s3 = s2 + r.Bridge.ImportCharge; var s4 = r.Sim.Op;
+                        var all = new[] { 0, s0, s1, s2, s3, s4 };
+                        var lo = all.Min(); var hi = all.Max(); var span = Math.Max(1e-9, hi - lo);
+                        double Pos(double v) => (v - lo) / span * 100;
+                        string Bar(double a, double b) { var x1 = Math.Min(Pos(a), Pos(b)); var w = Math.Max(0.8, Math.Abs(Pos(a) - Pos(b))); return $"left:{x1.ToString("0.##", inv)}%;width:{w.ToString("0.##", inv)}%"; }
+                        var zero = Pos(0).ToString("0.##", inv);
+                        var steps = new (string Label, double A, double B, string Cls, double V, bool End)[]
+                        {
+                            ("OP before", 0, s0, "", s0, true),
+                            ("Sales qty", s0, s1, r.Bridge.Volume >= 0 ? "up" : "down", r.Bridge.Volume, false),
+                            ("Sales price", s1, s2, r.Bridge.Price >= 0 ? "up" : "down", r.Bridge.Price, false),
+                            ("Import charge", s2, s3, r.Bridge.ImportCharge >= 0 ? "up" : "down", r.Bridge.ImportCharge, false),
+                            ("Exchange rate", s3, s3 + r.Bridge.Fx, r.Bridge.Fx >= 0 ? "up" : "down", r.Bridge.Fx, false),
+                            ("OP after", 0, s4, "result", s4, true)
+                        };
+                    }
+                    <div class="waterfall" aria-label="Profit bridge chart">
+                        @foreach (var st in steps)
+                        {
+                            <div class="wf-row @(st.End ? "end" : "") @(st.Label == "OP after" ? "last" : "")">
+                                <span>@st.Label</span>
+                                <span class="wf-track" style="--zero:@zero%"><span class="wf-bar @st.Cls" style="@Bar(st.A, st.B)"></span></span>
+                                <b class="@(st.End ? Sign(st.V) : Fmt.Tone(st.V))">@(st.End ? Fmt.Mn(st.V) : Fmt.Delta(st.V))</b>
+                            </div>
+                        }
+                    </div>
+                    <div class="section-title" style="margin:20px 0 8px"><h3>Simulated models</h3><span>@p.Products.Count @(p.Products.Count == 1 ? "item" : "items")</span></div>
+                    <div class="changed-models">
+                        <table class="tbl compact">
+                            <thead><tr><th>Model / set</th><th class="num" title="Qty change per month, or the period total when it varies by month">Δ Qty</th><th class="num">Δ Price</th></tr></thead>
                             <tbody>
                             @foreach (var c in p.Products.OrderBy(x => x.Key))
                             {
-                                <tr><td class="strong">@c.Key</td><td class="num">@Fmt.DeltaInt(c.Value.DQty)</td><td class="num">@Fmt.DeltaPct(c.Value.DPrice, 1)</td></tr>
+                                var qTotal = c.Value.QtyTotal(p.MonthStart, p.MonthEnd);
+                                var qTitle = c.Value.HasMonthly ? string.Join(" · ", Enumerable.Range(p.MonthStart, p.MonthEnd - p.MonthStart + 1).Select(m => $"{Fmt.Month(m)} {Fmt.DeltaInt(c.Value.QtyFor(m))}")) : "";
+                                <tr><td class="strong">@c.Key</td>
+                                    <td class="num v-blue" title="@qTitle">@(c.Value.HasMonthly ? $"Σ {Fmt.DeltaInt(qTotal)}" : c.Value.DQty == 0 ? "–" : Fmt.DeltaInt(c.Value.DQty) + "/mo")@if (c.Value.HasMonthly) { <div class="cell-sub">varies by month</div> }</td>
+                                    <td class="num v-blue">@(c.Value.DPrice == 0 ? "–" : Fmt.DeltaPct(c.Value.DPrice, 1))</td></tr>
                             }
                             </tbody>
                         </table>
@@ -229,45 +258,60 @@ else
 
         <section class="card">
             <div class="card-head">
-                <div><h2>OP per bulan</h2><p>Bulan di luar periode tidak berubah.</p></div>
-                <div class="actions legend"><span><i style="background:#c4d3ea"></i>Sebelum</span><span><i style="background:var(--primary)"></i>Sesudah</span></div>
+                <div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("chart-line", 16)</span>OP by month</h2><p>Months outside the simulation period do not change · million IDR</p></div>
+                <div class="actions legend"><span><i style="background:var(--color-chart-base)"></i>Before</span><span><i style="background:var(--color-chart-sim)"></i>After</span></div>
             </div>
             <div class="card-body">
                 @{
                     var maxPos = Math.Max(0.001, r.Months.Max(m => Math.Max(Math.Max(m.OpBase, m.OpSim), 0)));
                     var maxNeg = r.Months.Max(m => Math.Max(Math.Max(-m.OpBase, -m.OpSim), 0));
                     var range = maxPos + maxNeg;
-                    var zero = maxNeg / range * 100;
-                    string BarStyle(double v) => $"bottom:{(zero + Math.Min(0, v) / range * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}%;height:{Math.Max(0.6, Math.Abs(v) / range * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}%";
+                    var zeroPct = maxNeg / range * 100;
+                    string BarStyle(double v) => $"bottom:{(zeroPct + Math.Min(0, v) / range * 100).ToString("0.##", inv)}%;height:{Math.Max(0.6, Math.Abs(v) / range * 100).ToString("0.##", inv)}%";
+                    string AxisTop(double v) => (100 - (zeroPct + v / range * 100)).ToString("0.##", inv);
+                    var bandLeft = ((p.MonthStart - 1) / 12.0 * 100).ToString("0.##", inv);
+                    var bandWidth = ((p.MonthEnd - p.MonthStart + 1) / 12.0 * 100).ToString("0.##", inv);
                 }
-                <div class="chart-scroll" tabindex="0" role="region" aria-label="Grafik laba per bulan, angka lengkap tersedia pada tabel di bawah"><div class="bars" aria-hidden="true">
-                    <div class="zero" style="bottom:@zero.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)%"></div>
-                    @foreach (var m in r.Months)
-                    {
-                        <div class="bar-col @(m.InPeriod ? "" : "off")" title="@Fmt.Month(m.MonthNo): sebelum @Fmt.Mn(m.OpBase) · sesudah @Fmt.Mn(m.OpSim)">
-                            <div class="bar b" style="@BarStyle(m.OpBase)"></div>
-                            <div class="bar s" style="@BarStyle(m.OpSim)"></div>
+                <div class="chart-scroll" tabindex="0" role="region" aria-label="Profit by month chart, full numbers are in the table below">
+                    <div class="chart" aria-hidden="true">
+                        <div class="chart-axis">
+                            <span style="top:@AxisTop(maxPos)%">@Fmt.Int(maxPos)</span>
+                            <span style="top:@AxisTop(0)%">0</span>
+                            @if (maxNeg > 0) { <span style="top:@AxisTop(-maxNeg)%">@Fmt.Int(-maxNeg)</span> }
                         </div>
-                    }
+                        <div class="bars">
+                            <div class="period-band" style="left:@bandLeft%;width:@bandWidth%"><span>Simulation period @period</span></div>
+                            <div class="grid-line" style="top:0"></div>
+                            @if (maxNeg > 0) { <div class="grid-line" style="bottom:0"></div> }
+                            <div class="zero" style="bottom:@zeroPct.ToString("0.##", inv)%"></div>
+                            @foreach (var m in r.Months)
+                            {
+                                <div class="bar-col @(m.InPeriod ? "" : "off")" title="@Fmt.Month(m.MonthNo): before @Fmt.Mn(m.OpBase) · after @Fmt.Mn(m.OpSim)">
+                                    <div class="bar b @(m.OpBase >= 0 ? "pos" : "neg")" style="@BarStyle(m.OpBase)"></div>
+                                    <div class="bar s @(m.OpSim >= 0 ? "pos" : "neg")" style="@BarStyle(m.OpSim)"></div>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                    <div class="bar-labels" aria-hidden="true">@foreach (var m in r.Months) { <span class="@(m.InPeriod ? "" : "off")">@Fmt.Month(m.MonthNo)</span> }</div>
                 </div>
-                <div class="bar-labels" aria-hidden="true">@foreach (var m in r.Months) { <span>@Fmt.Month(m.MonthNo)</span> }</div></div>
             </div>
             <div class="table-wrap">
                 <table class="tbl">
                     <thead>
-                    <tr><th>Bulan</th><th class="num">Kurs dasar</th><th class="num">Kurs simulasi</th><th class="num bl">Qty sebelum</th><th class="num">Qty sesudah</th>
-                        <th class="num bl">Sales sebelum</th><th class="num">Sales sesudah</th><th class="num bl">OP sebelum</th><th class="num">OP sesudah</th><th class="num">Selisih OP</th></tr>
+                    <tr><th>Month</th><th class="num">Base exchange rate</th><th class="num">Simulated exchange rate</th><th class="num bl">Qty before</th><th class="num">Qty after</th>
+                        <th class="num bl">Sales amount before</th><th class="num">Sales amount after</th><th class="num bl">OP before</th><th class="num">OP after</th><th class="num">OP change</th></tr>
                     </thead>
                     <tbody>
                     @foreach (var m in r.Months)
                     {
                         <tr class="@(m.InPeriod ? "" : "sub")">
-                            <td class="strong">@Fmt.Month(m.MonthNo) @if (!m.InPeriod) { <span class="tag">di luar periode</span> }</td>
+                            <td class="strong">@Fmt.Month(m.MonthNo) @if (!m.InPeriod) { <span class="tag">outside period</span> }</td>
                             <td class="num">@Fmt.Int(m.FxBase)</td>
                             <td class="num @(Math.Abs(m.FxSim - m.FxBase) > 0.5 ? "v-blue strong" : "")">@Fmt.Int(m.FxSim)</td>
                             <td class="num bl">@Fmt.Int(m.QtyBase)</td><td class="num">@Fmt.Int(m.QtySim)</td>
                             <td class="num bl">@Fmt.Mn(m.SalesBase)</td><td class="num">@Fmt.Mn(m.SalesSim)</td>
-                            <td class="num bl">@Fmt.Mn(m.OpBase)</td><td class="num">@Fmt.Mn(m.OpSim)</td>
+                            <td class="num bl @Sign(m.OpBase)">@Fmt.Mn(m.OpBase)</td><td class="num @Sign(m.OpSim)">@Fmt.Mn(m.OpSim)</td>
                             <td class="num @Fmt.Tone(m.OpSim - m.OpBase)">@Fmt.Delta(m.OpSim - m.OpBase)</td>
                         </tr>
                     }
@@ -277,7 +321,7 @@ else
         </section>
     </div>
 
-    @* ---------------- Tabel sebelum & sesudah (berdampingan) ---------------- *@
+    @* ---------------- Before & after: two tables side by side ---------------- *@
     var seriesList = r.Models.Select(m => m.Series).Distinct().OrderBy(x => x).ToList();
     var custList = r.Models.Select(m => m.Customer).Distinct().OrderBy(x => x).ToList();
     var regList = r.Models.Select(m => m.Region).Distinct().OrderBy(x => x).ToList();
@@ -288,80 +332,63 @@ else
         var f = g.First();
         var isSet = g.Any(m => m.Type is "CU" or "CS");
         var hasCu = g.Any(m => m.Type == "CU");
-        // Qty set = qty unit CU (atau CS bila set hanya punya CS), sama seperti di editor.
+        // Set qty = CU unit qty (or CS when the set only has CS), same as the editor.
         var qtyRows = isSet ? g.Where(m => m.Type == (hasCu ? "CU" : "CS")).ToList() : g.ToList();
-        var units = string.Join(" ", g.Select(m => m.Type).Distinct());
         return new CmpRow(g.Key, isSet ? string.Join(" + ", g.Select(m => m.Model).OrderByDescending(x => x)) : "", (g.Key + " " + string.Join(" ", g.Select(m => m.Model))).ToLowerInvariant(),
-            f.Series, f.Customer, f.Region, units, g.Any(m => m.Changed),
+            f.Series, f.Customer, f.Region, string.Join(" ", g.Select(m => m.Type).Distinct()), g.Any(m => m.Changed),
             qtyRows.Sum(m => m.QtyB), qtyRows.Sum(m => m.QtyS), g.Sum(m => m.SalesB), g.Sum(m => m.SalesS), g.Sum(m => m.MatB), g.Sum(m => m.MatS),
             g.Sum(m => m.DseB), g.Sum(m => m.DseS), g.Sum(m => m.LaborFixB), g.Sum(m => m.LaborFixS), g.Sum(m => m.OpB), g.Sum(m => m.OpS))
         { IsSet = isSet };
     }).ToList();
     var mode = p.Mode == SimulationInput.ModeSplit ? "pisah" : "gabung";
-
+    var totals = new CmpRow("Total", "", "", "", "", "", "", false, r.Base.Qty, r.Sim.Qty, r.Base.Sales, r.Sim.Sales, r.Base.Material, r.Sim.Material,
+        r.Base.Dse, r.Sim.Dse, r.Base.Labor + r.Base.FixedOther, r.Sim.Labor + r.Sim.FixedOther, r.Base.Op, r.Sim.Op);
     <section class="card @(tab == "tabel" ? "" : "hidden")" data-panel="tabel">
         <div class="card-head">
             <div>
-                <h2>Sebelum & sesudah simulasi</h2>
-                <p>Periode @Fmt.Period(p.MonthStart, p.MonthEnd). Nilai Juta IDR, qty dalam unit. Baris biru = model yang disimulasikan.</p>
+                <h2><span class="card-icon" aria-hidden="true">@Icons.Get("arrow-left-right", 16)</span>Before & after simulation</h2>
+                <p>Period @period · million IDR, qty in units · blue rows = simulated models.</p>
             </div>
             <div class="actions">
-                <div class="view-toggle" role="group" aria-label="Tampilan CU dan CS" data-view-toggle="cmpTable">
-                    <button type="button" class="@(mode == "gabung" ? "active" : "")" data-view="gabung" aria-pressed="@(mode == "gabung" ? "true" : "false")">@Icons.Get("merge", 14) Gabung CU+CS</button>
-                    <button type="button" class="@(mode == "pisah" ? "active" : "")" data-view="pisah" aria-pressed="@(mode == "pisah" ? "true" : "false")">@Icons.Get("split", 14) Pisah per unit</button>
+                <div class="view-toggle" role="group" aria-label="CU and CS view" data-view-toggle="cmpTable">
+                    <button type="button" class="@(mode == "gabung" ? "active" : "")" data-view="gabung" aria-pressed="@(mode == "gabung" ? "true" : "false")">@Icons.Get("merge", 14) Combined CU+CS</button>
+                    <button type="button" class="@(mode == "pisah" ? "active" : "")" data-view="pisah" aria-pressed="@(mode == "pisah" ? "true" : "false")">@Icons.Get("split", 14) Per unit</button>
                 </div>
             </div>
         </div>
-        <div class="editor-filters compare-filters" data-filter-for="cmpTable">
-            <div class="search-row">
-                <div class="input-wrap">@Icons.Get("search", 15)<input class="input" data-f="q" aria-label="Cari model atau set" placeholder="Cari model atau set…" /></div>
-                <label class="check nowrap"><input type="checkbox" data-f="changed" /> Disimulasikan saja</label>
-                <button class="btn btn-outline clear-filters" type="button" data-filter-reset>Reset filter</button>
-            </div>
-            <details class="disclosure filter-disclosure">
-                <summary>Filter lanjutan <span class="disclosure-meta" data-filter-active></span></summary>
-                <div class="filter-options">
-                    <label class="field">Unit<select class="input" data-f="unit"><option value="">Semua unit</option><option value="CU">CU</option><option value="CS">CS</option><option value="Lain">Model tunggal</option></select></label>
-                    <label class="field">Series<select class="input" data-f="series"><option value="">Semua series</option>@foreach (var s in seriesList) { <option>@s</option> }</select></label>
-                    <label class="field">Customer<select class="input" data-f="customer"><option value="">Semua customer</option>@foreach (var s in custList) { <option>@s</option> }</select></label>
-                    <label class="field">Region<select class="input" data-f="region"><option value="">Semua region</option>@foreach (var s in regList) { <option>@s</option> }</select></label>
+        <div class="toolbar filter-bar" data-filter-for="cmpTable">
+            <div class="input-wrap">@Icons.Get("search", 15)<input class="input" data-f="q" aria-label="Search model or set" placeholder="Search model or set…" /></div>
+            <select class="input" data-f="unit" aria-label="Unit"><option value="">All units</option><option value="CU">CU</option><option value="CS">CS</option><option value="Lain">Single model</option></select>
+            <select class="input" data-f="series" aria-label="Series"><option value="">All series</option>@foreach (var s in seriesList) { <option>@s</option> }</select>
+            <details class="filter-pop">
+                <summary class="btn btn-outline">@Icons.Get("filter", 15) Filter <span class="disclosure-meta" data-filter-active></span></summary>
+                <div class="filter-pop-panel">
+                    <label class="field">Customer<select class="input" data-f="customer"><option value="">All customers</option>@foreach (var s in custList) { <option>@s</option> }</select></label>
+                    <label class="field">Region<select class="input" data-f="region"><option value="">All regions</option>@foreach (var s in regList) { <option>@s</option> }</select></label>
                 </div>
             </details>
+            <label class="check nowrap"><input type="checkbox" data-f="changed" /> Simulated only</label>
+            <button class="btn btn-link" type="button" data-filter-reset>Reset</button>
         </div>
-        <div class="table-toolbar">
-            <span class="small muted"><b data-count-for="cmpTable" aria-live="polite">@(mode == "pisah" ? split.Count : combined.Count)</b> <span data-view-label>@(mode == "pisah" ? "model" : "set / model")</span> ditampilkan</span>
-            <details class="column-menu" data-columns-for="cmpTable">
-                <summary class="btn btn-outline btn-sm">@Icons.Get("columns", 14) Atur kolom <span class="disclosure-meta" data-columns-count></span></summary>
-                <div class="column-menu-panel">
-                    <label class="check strong"><input type="checkbox" data-col-all /> Data lengkap (semua kolom)</label>
-                    <hr />
-                    <label class="check"><input type="checkbox" data-col="selisih" /> Selisih (Δ)</label>
-                    <label class="check"><input type="checkbox" data-col="harga" /> Harga rata²</label>
-                    <label class="check"><input type="checkbox" data-col="mat" /> Material</label>
-                    <label class="check"><input type="checkbox" data-col="dse" /> Direct selling expense</label>
-                    <label class="check"><input type="checkbox" data-col="lf" /> Labor & fixed</label>
-                    <label class="check"><input type="checkbox" data-col="oppct" /> OP % sales</label>
-                    <label class="check"><input type="checkbox" data-col="klas" /> Series, customer, region</label>
-                    <p class="small muted">Kolom utama: model, qty, sales, MP, OP.</p>
-                </div>
-            </details>
-        </div>
-        <div class="table-wrap tall" tabindex="0" role="region" aria-label="Tabel sebelum dan sesudah simulasi, geser untuk kolom lainnya">
-            <table class="tbl nowrap-cells model-comparison cmp-table" id="cmpTable">
+        <div class="table-wrap tall cmp-wrap" tabindex="0" role="region" aria-label="Before and after simulation table, scroll for more rows and columns">
+            <table class="tbl cmp-table" id="cmpTable">
                 <thead>
-                <tr>
-                    <th rowspan="2">Model / set</th>
+                <tr class="grp-row">
+                    <th rowspan="2" class="model-col">Model / set</th>
                     <th rowspan="2" class="col-klas">Series</th><th rowspan="2" class="col-klas">Customer</th><th rowspan="2" class="col-klas">Region</th>
-                    @foreach (var g in Groups)
-                    {
-                        <th class="grp bl @(g.Col is null ? "" : "col-" + g.Col)" colspan="2" data-grp>@g.Label@if (g.Unit is not null) { <small>@g.Unit</small> }</th>
-                    }
+                    <th class="grp grp-before" colspan="4" data-grp><span class="swatch"></span>Before · base data</th>
+                    <th class="grp grp-after" colspan="4" data-grp><span class="swatch"></span>After · simulation <small>value and change</small></th>
                 </tr>
-                <tr class="sub-head">
-                    @foreach (var g in Groups)
+                <tr class="metric-row">
+                    @foreach (var side in new[] { "before", "after" })
                     {
-                        var c = g.Col is null ? "" : "col-" + g.Col;
-                        <th class="num bl @c">Sebelum</th><th class="num @c">Sesudah</th><th class="num col-selisih @c">Δ</th>
+                        var first = true;
+                        foreach (var g in Metrics)
+                        {
+                            var c = g.Col is null ? "" : "col-" + g.Col;
+                            <th class="num @c @(side == "after" ? "after" : "before") @(side == "after" && first ? "split" : "")" title="@g.Unit">@g.Label</th>
+                            if (g.Col is null) first = false;
+                        }
                     }
                 </tr>
                 </thead>
@@ -371,46 +398,87 @@ else
                     <tbody data-view="@view" class="@(view == mode ? "" : "hidden")">
                     @foreach (var m in list)
                     {
+                        var vals = Values(m);
                         <tr data-row data-search="@m.Search" data-series="@m.Series" data-customer="@m.Customer" data-region="@m.Region" data-unit="@m.Unit"
                             data-changed="@(m.Changed ? "1" : "0")" class="@(m.Changed ? "is-changed" : "")">
-                            <td><div class="cell-main">@m.Title @if (view == "gabung") { <span class="tag @(m.IsSet ? "tag-set" : "")">@(m.IsSet ? "SET" : "MODEL")</span> }</div>@if (m.Sub.Length > 0) { <div class="cell-sub">@m.Sub</div> }</td>
+                            <td class="model-col"><div class="cell-main">@m.Title @if (view == "gabung") { <span class="tag @(m.IsSet ? "tag-set" : "")">@(m.IsSet ? "Set" : "Model")</span> }</div>
+                                <div class="cell-sub">@(m.Sub.Length > 0 ? m.Sub : m.Series)</div></td>
                             <td class="col-klas">@m.Series</td><td class="col-klas">@m.Customer</td><td class="col-klas">@m.Region</td>
-                            @{ Cells(m.QtyB, m.QtyS, "int", null); }
-                            @{ Cells(m.PriceB, m.PriceS, "price", "harga"); }
-                            @{ Cells(m.SalesB, m.SalesS, "mn", null); }
-                            @{ Cells(m.MatB, m.MatS, "mn", "mat", true); }
-                            @{ Cells(m.DseB, m.DseS, "mn", "dse", true); }
-                            @{ Cells(m.MpB, m.MpS, "mn", null); }
-                            @{ Cells(m.LfB, m.LfS, "mn", "lf", true); }
-                            @{ Cells(m.OpB, m.OpS, "op", null); }
-                            @{ Cells(m.SalesB != 0 ? m.OpB / m.SalesB : 0, m.SalesS != 0 ? m.OpS / m.SalesS : 0, "pct", "oppct"); }
+                            @for (var i = 0; i < Metrics.Length; i++)
+                            {
+                                var g = Metrics[i]; var (b, s) = vals[i];
+                                <td class="num before @(g.Col is null ? "" : "col-" + g.Col) @(g.Kind == "op" ? Sign(b) : "")">@F(b, g.Kind)</td>
+                            }
+                            @{ var firstAfter = true; }
+                            @for (var i = 0; i < Metrics.Length; i++)
+                            {
+                                var g = Metrics[i]; var (b, s) = vals[i];
+                                var c = g.Col is null ? "" : "col-" + g.Col;
+                                var dTxt = D(b, s, g.Kind);
+                                var noDelta = dTxt is "" or "0" or "0,0" or "0%";
+                                var tone = g.Kind == "pct" ? Fmt.Tone((s - b) * 100) : Fmt.Tone(s - b, g.Cost);
+                                <td class="num after @c @(firstAfter && g.Col is null ? "split" : "")"><span class="v @(g.Kind == "op" ? Sign(s) + " strong" : "")">@F(s, g.Kind)</span>@if (!noDelta) { <span class="d @tone">@dTxt</span> }</td>
+                                if (g.Col is null) firstAfter = false;
+                            }
                         </tr>
                     }
                     </tbody>
                 }
-                <tbody class="empty-body"><tr class="empty-row hidden"><td colspan="40">Tidak ada model yang cocok dengan filter.</td></tr></tbody>
+                <tbody class="empty-body"><tr class="empty-row hidden"><td colspan="24">No models match the filter.</td></tr></tbody>
                 <tfoot>
                 <tr>
-                    <td>Total semua model<div class="cell-sub">qty = unit CU + CS</div></td><td class="col-klas" colspan="3"></td>
-                    @{ Cells(r.Base.Qty, r.Sim.Qty, "int", null); }
-                    @{ Cells(0, 0, "blank", "harga"); }
-                    @{ Cells(r.Base.Sales, r.Sim.Sales, "mn", null); }
-                    @{ Cells(r.Base.Material, r.Sim.Material, "mn", "mat", true); }
-                    @{ Cells(r.Base.Dse, r.Sim.Dse, "mn", "dse", true); }
-                    @{ Cells(r.Base.MarginalProfit, r.Sim.MarginalProfit, "mn", null); }
-                    @{ Cells(r.Base.Labor + r.Base.FixedOther, r.Sim.Labor + r.Sim.FixedOther, "mn", "lf", true); }
-                    @{ Cells(r.Base.Op, r.Sim.Op, "op", null); }
-                    @{ Cells(r.Base.OpPct, r.Sim.OpPct, "pct", "oppct"); }
+                    <td class="model-col">Total all models<div class="cell-sub">qty = CU + CS units</div></td>
+                    <td class="col-klas" colspan="3"></td>
+                    @{ var tv = Values(totals); }
+                    @foreach (var side in new[] { "before", "after" })
+                    {
+                        var firstT = true;
+                        for (var i = 0; i < Metrics.Length; i++)
+                        {
+                            var g = Metrics[i]; var (b, s) = tv[i];
+                            var c = g.Col is null ? "" : "col-" + g.Col;
+                            if (g.Kind == "pct") { b = r.Base.OpPct; s = r.Sim.OpPct; }
+                            var splitCls = side == "after" && firstT && g.Col is null ? "split" : "";
+                            if (g.Col is null) firstT = false;
+                            if (g.Kind == "price") { <td class="num @side @c"></td> continue; }
+                            if (side == "before")
+                            {
+                                <td class="num before @c @(g.Kind == "op" ? Sign(b) : "")">@F(b, g.Kind)</td>
+                            }
+                            else
+                            {
+                                var tone = g.Kind == "pct" ? Fmt.Tone((s - b) * 100) : Fmt.Tone(s - b, g.Cost);
+                                var dTxt = D(b, s, g.Kind);
+                                <td class="num after @c @splitCls"><span class="v @(g.Kind == "op" ? Sign(s) : "")">@F(s, g.Kind)</span>@if (dTxt is not ("" or "0" or "0,0" or "0%")) { <span class="d @tone">@dTxt</span> }</td>
+                            }
+                        }
+                    }
                 </tr>
                 </tfoot>
             </table>
         </div>
-        <p class="table-note">Total mencakup semua model dalam periode, termasuk yang tersembunyi oleh filter. Pada tampilan gabung, qty set dihitung dari unit CU.</p>
+        <div class="card-foot table-foot">
+            <span><b data-count-for="cmpTable" aria-live="polite">@(mode == "pisah" ? split.Count : combined.Count)</b> <span data-view-label>@(mode == "pisah" ? "models" : "sets / models")</span> shown · totals include models hidden by the filter</span>
+            <span class="changed-legend">Simulated model</span>
+            <details class="column-menu" data-columns-for="cmpTable">
+                <summary class="btn btn-outline btn-sm">@Icons.Get("columns", 14) Columns <span class="disclosure-meta" data-columns-count></span></summary>
+                <div class="column-menu-panel">
+                    <label class="check strong"><input type="checkbox" data-col-all /> Full data (all columns)</label>
+                    <hr />
+                    <label class="check"><input type="checkbox" data-col="harga" /> Sales price (average)</label>
+                    <label class="check"><input type="checkbox" data-col="mat" /> Material cost</label>
+                    <label class="check"><input type="checkbox" data-col="dse" /> Direct selling expense</label>
+                    <label class="check"><input type="checkbox" data-col="lf" /> Fixed cost</label>
+                    <label class="check"><input type="checkbox" data-col="oppct" /> OP %</label>
+                    <label class="check"><input type="checkbox" data-col="klas" /> Series, customer, region</label>
+                    <p class="small muted">Main columns: model, qty, sales amount, marginal profit, operating profit.</p>
+                </div>
+            </details>
+        </div>
     </section>
 }
-
-@* ---------------- Log ---------------- *@
-<div data-panel="log" class="stack @(tab == "log" || run is null ? "" : "hidden")">
+@* ---------------- History ---------------- *@
+<div data-panel="log" class="stack @(tab == "log" ? "" : "hidden")">
     @if (Model.Compared.Count >= 2)
     {
         var cmp = Model.Compared;
@@ -418,41 +486,41 @@ else
         var comparable = cmp.Select(c => (c.Run.DatasetId, c.Run.MonthStart, c.Run.MonthEnd)).Distinct().Count() == 1;
         <section class="card">
             <div class="card-head">
-                <div><h2>Perbandingan @cmp.Count log simulasi</h2><p>Juta IDR. Kolom hijau = OP sesudah tertinggi.</p></div>
-                <div class="actions"><a class="btn btn-outline btn-sm" href="~/perbandingan/@(run?.Id)?tab=log">@Icons.Get("x", 14) Tutup perbandingan</a></div>
+                <div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("layers", 16)</span>Comparing @cmp.Count simulation logs</h2><p>Million IDR. Green column = highest OP after simulation.</p></div>
+                <div class="actions"><a class="btn btn-outline btn-sm" href="~/perbandingan/@(run?.Id)?tab=log">@Icons.Get("x", 14) Close comparison</a></div>
             </div>
             @if (!comparable)
             {
-                <div class="card-body"><div class="alert alert-warn" role="status">@Icons.Get("info", 16)<span>Data dasar atau periode berbeda. Nilai OP tertinggi belum tentu menunjukkan skenario terbaik; periksa sumber dan periode setiap simulasi.</span></div></div>
+                <div class="card-body"><div class="alert alert-warn" role="status">@Icons.Get("info", 16)<span>The base data or period differs. The highest OP is not necessarily the best scenario; check the source of each log.</span></div></div>
             }
-            <div class="table-wrap" tabindex="0" role="region" aria-label="Tabel perbandingan">
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Log comparison table">
                 <table class="tbl">
                     <thead>
-                    <tr><th>Uraian</th>
-                        @foreach (var c in cmp) { <th class="num bl"><a href="~/perbandingan/@c.Run.Id">#@c.Run.Number</a><div class="cell-sub" style="font-weight:400">@c.Run.Name</div></th> }
+                    <tr><th>Line item</th>
+                        @foreach (var c in cmp) { <th class="num bl"><a href="~/perbandingan/@c.Run.Id">#@c.Run.Number</a><small>@c.Run.Name</small></th> }
                     </tr>
                     </thead>
                     <tbody>
                     @{
                         var rowsCmp = new (string Label, Func<(SimulationRun Run, SimulationResult Result), string> Val, bool Strong)[]
                         {
-                            ("Dibuat", c => Fmt.Date(c.Run.CreatedAt), false),
-                            ("Data dasar", c => c.Run.Dataset?.Name ?? "-", false),
-                            ("Periode", c => Fmt.Period(c.Run.MonthStart, c.Run.MonthEnd), false),
-                            ("Kurs simulasi", c => c.Run.FxGlobal is > 0 ? Fmt.Int(c.Run.FxGlobal.Value) : "Kurs dasar", false),
-                            ("Model/set disimulasikan", c => c.Run.ChangedProducts.ToString(), false),
-                            ("Qty sesudah (unit)", c => Fmt.Int(c.Result.Sim.Qty), false),
-                            ("Sales sebelum", c => Fmt.Mn(c.Result.Base.Sales), false),
-                            ("Sales sesudah", c => Fmt.Mn(c.Result.Sim.Sales), true),
-                            ("Marginal profit sesudah", c => Fmt.Mn(c.Result.Sim.MarginalProfit), false),
-                            ("OP sebelum", c => Fmt.Mn(c.Result.Base.Op), false),
-                            ("OP sesudah", c => Fmt.Mn(c.Result.Sim.Op), true),
-                            ("Selisih OP", c => Fmt.Delta(c.Result.Sim.Op - c.Result.Base.Op), true),
-                            ("OP % sales sesudah", c => Fmt.Pct(c.Result.Sim.OpPct), false),
-                            ("Efek volume", c => Fmt.Delta(c.Result.Bridge.Volume), false),
-                            ("Efek harga jual", c => Fmt.Delta(c.Result.Bridge.Price), false),
-                            ("Efek import charge", c => Fmt.Delta(c.Result.Bridge.ImportCharge), false),
-                            ("Efek kurs USD", c => Fmt.Delta(c.Result.Bridge.Fx), false)
+                            ("Created", c => Fmt.Date(c.Run.CreatedAt), false),
+                            ("Base data", c => c.Run.Dataset?.Name ?? "-", false),
+                            ("Period", c => Fmt.Period(c.Run.MonthStart, c.Run.MonthEnd), false),
+                            ("Exchange rate", c => c.Run.FxGlobal is > 0 ? Fmt.Int(c.Run.FxGlobal.Value) : "Base rate", false),
+                            ("Models/sets simulated", c => c.Run.ChangedProducts.ToString(), false),
+                            ("Sales qty after (units)", c => Fmt.Int(c.Result.Sim.Qty), false),
+                            ("Sales amount before", c => Fmt.Mn(c.Result.Base.Sales), false),
+                            ("Sales amount after", c => Fmt.Mn(c.Result.Sim.Sales), true),
+                            ("Marginal profit after", c => Fmt.Mn(c.Result.Sim.MarginalProfit), false),
+                            ("OP before", c => Fmt.Mn(c.Result.Base.Op), false),
+                            ("OP after", c => Fmt.Mn(c.Result.Sim.Op), true),
+                            ("OP change", c => Fmt.Delta(c.Result.Sim.Op - c.Result.Base.Op), true),
+                            ("OP % after", c => Fmt.Pct(c.Result.Sim.OpPct), false),
+                            ("Sales qty effect", c => Fmt.Delta(c.Result.Bridge.Volume), false),
+                            ("Sales price effect", c => Fmt.Delta(c.Result.Bridge.Price), false),
+                            ("Import charge effect", c => Fmt.Delta(c.Result.Bridge.ImportCharge), false),
+                            ("Exchange rate effect", c => Fmt.Delta(c.Result.Bridge.Fx), false)
                         };
                     }
                     @foreach (var row in rowsCmp)
@@ -461,9 +529,10 @@ else
                             <td class="@(row.Strong ? "strong" : "muted")">@row.Label</td>
                             @foreach (var c in cmp)
                             {
-                                var best = row.Label == "OP sesudah" && Math.Abs(c.Result.Sim.Op - bestOp) < 1e-9;
-                                var deltaCls = row.Label == "Selisih OP" ? Fmt.Tone(c.Result.Sim.Op - c.Result.Base.Op) : "";
-                                <td class="num bl @(row.Strong ? "strong" : "") @(best ? "tone-up" : "") @deltaCls" style="@(best ? "background:var(--green-bg)" : "")">@row.Val(c)</td>
+                                var best = row.Label == "OP after" && Math.Abs(c.Result.Sim.Op - bestOp) < 1e-9;
+                                var cls = row.Label == "OP change" ? Fmt.Tone(c.Result.Sim.Op - c.Result.Base.Op)
+                                    : row.Label == "OP after" ? Sign(c.Result.Sim.Op) : row.Label == "OP before" ? Sign(c.Result.Base.Op) : "";
+                                <td class="num bl @(row.Strong ? "strong" : "") @cls @(best ? "best-col" : "")">@row.Val(c)</td>
                             }
                         </tr>
                     }
@@ -475,59 +544,58 @@ else
 
     <section class="card">
         <div class="card-head">
-            <div><h2>Riwayat simulasi</h2><p id="logSelectionStatus" aria-live="polite">Pilih 2–6 simulasi untuk dibandingkan.</p></div>
+            <div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("history", 16)</span>Simulation history</h2><p id="logSelectionStatus" aria-live="polite">Choose 2–6 simulations to compare.</p></div>
             <div class="actions">
-                <button class="btn btn-outline btn-sm" type="button" id="clearLogSelection" disabled>Hapus pilihan</button>
-                <button class="btn btn-primary btn-sm" type="button" id="btnCompareLogs" aria-describedby="logSelectionStatus" disabled>@Icons.Get("compare", 14) <span data-compare-label>Bandingkan terpilih</span></button>
+                <button class="btn btn-outline btn-sm" type="button" id="clearLogSelection" disabled>Clear selection</button>
+                <button class="btn btn-primary btn-sm" type="button" id="btnCompareLogs" aria-describedby="logSelectionStatus" disabled>@Icons.Get("compare", 14) <span data-compare-label>Compare selected</span></button>
             </div>
         </div>
-        <div class="list-filters" data-filter-for="logTable">
-            <label class="field list-search">Cari simulasi<input class="input" type="search" data-f="q" placeholder="Nama, pembuat, data dasar, atau catatan" /></label>
+        <div class="toolbar" data-filter-for="logTable">
+            <div class="input-wrap">@Icons.Get("search", 15)<input class="input" type="search" data-f="q" aria-label="Search simulations" placeholder="Name, author, base data or notes" /></div>
             <button class="btn btn-outline" type="button" data-filter-reset>Reset filter</button>
-            <p class="small muted list-count" role="status"><b data-count-for="logTable">@Model.Logs.Count</b> simulasi ditampilkan. Pilihan tetap tersimpan saat mencari.</p>
+            <p class="list-count" role="status"><b data-count-for="logTable">@Model.Logs.Count</b> <span data-one="simulation" data-many="simulations">@(Model.Logs.Count == 1 ? "simulation" : "simulations")</span> shown. Your selection is kept while searching.</p>
         </div>
-        <div class="table-wrap" tabindex="0" role="region" aria-label="Tabel perbandingan">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Simulation history table">
             <table class="tbl" id="logTable">
                 <thead>
-                <tr><th class="selection-col"><span class="sr-only">Pilih</span></th><th>Log</th><th>Dibuat</th><th>Periode</th><th>Kurs</th><th class="num">Model diubah</th>
-                    <th class="num bl">OP sebelum</th><th class="num">OP sesudah</th><th class="num">Selisih</th><th><span class="sr-only">Tindakan</span></th></tr>
+                <tr><th class="selection-col"><span class="sr-only">Select</span></th><th>Log</th><th>Created</th><th>Period</th><th>Exchange rate</th><th class="num">Models changed</th>
+                    <th class="num bl">OP before</th><th class="num">OP after</th><th class="num">Change</th><th class="num"><span class="sr-only">Actions</span></th></tr>
                 </thead>
                 <tbody>
                 @foreach (var l in Model.Logs)
                 {
                     var diff = l.OpSim - l.OpBase;
                     <tr data-row data-search="@((l.Number + " " + l.Name + " " + l.CreatedBy + " " + l.Dataset?.Name + " " + l.Notes).ToLowerInvariant())" class="@(run?.Id == l.Id ? "is-changed" : "")">
-                        <td><input type="checkbox" class="check" value="@l.Id" data-log aria-label="Pilih @l.Name" style="width:16px;height:16px;accent-color:var(--primary)"
+                        <td><input type="checkbox" value="@l.Id" data-log aria-label="Select @l.Name"
                                    @(Model.Compared.Any(c => c.Run.Id == l.Id) ? "checked" : "") /></td>
                         <td><a class="cell-main" href="~/perbandingan/@l.Id">#@l.Number · @l.Name</a>
                             <div class="cell-sub">@(l.Dataset?.Name)@(l.Notes is null ? "" : " · " + l.Notes)</div></td>
                         <td class="nowrap">@Fmt.Date(l.CreatedAt)<div class="cell-sub">@l.CreatedBy</div></td>
                         <td>@Fmt.Period(l.MonthStart, l.MonthEnd)</td>
-                        <td class="nowrap">@(l.FxGlobal is > 0 ? Fmt.Int(l.FxGlobal.Value) : "Dasar")</td>
+                        <td class="nowrap">@(l.FxGlobal is > 0 ? Fmt.Int(l.FxGlobal.Value) : "Base")</td>
                         <td class="num">@l.ChangedProducts</td>
-                        <td class="num bl">@Fmt.Mn(l.OpBase)</td>
-                        <td class="num strong">@Fmt.Mn(l.OpSim)</td>
+                        <td class="num bl @Sign(l.OpBase)">@Fmt.Mn(l.OpBase)</td>
+                        <td class="num strong @Sign(l.OpSim)">@Fmt.Mn(l.OpSim)</td>
                         <td class="num @Fmt.Tone(diff)">@Fmt.Delta(diff)</td>
                         <td class="nowrap" style="text-align:right">
-                            <a class="btn btn-outline btn-sm" href="~/perbandingan/@l.Id">@Icons.Get("eye", 14) Lihat</a>
-                            <a class="btn btn-outline btn-sm" href="~/perbandingan/@l.Id/unduh" title="Unduh Excel MP Maps" aria-label="Unduh Excel MP Maps @l.Name">@Icons.Get("download", 14) Excel</a>
+                            <a class="btn btn-outline btn-sm" href="~/perbandingan/@l.Id">@Icons.Get("eye", 14) View</a>
+                            <a class="btn btn-outline btn-sm" href="~/perbandingan/@l.Id/unduh" title="Download MP Maps Excel" aria-label="Download MP Maps Excel for @l.Name">@Icons.Get("download", 14) Excel</a>
                             @if (User.CanDelete(l))
                             {
-                                <form class="inline" method="post" action="~/perbandingan/@l.Id/hapus" data-confirm="Hapus log &quot;@l.Name&quot;? Log yang dihapus tidak bisa dikembalikan.">
+                                <form class="inline" method="post" action="~/perbandingan/@l.Id/hapus" data-confirm="Delete log &quot;@l.Name&quot;? A deleted log cannot be restored.">
                                     @Html.AntiForgeryToken()
-                                    <button class="btn btn-ghost btn-sm" type="submit" title="Hapus log" aria-label="Hapus @l.Name">@Icons.Get("trash", 15)</button>
+                                    <button class="btn btn-ghost btn-sm btn-icon" type="submit" title="Delete log" aria-label="Delete @l.Name">@Icons.Get("trash", 15)</button>
                                 </form>
                             }
                         </td>
                     </tr>
                 }
-                <tr class="empty-row hidden"><td colspan="10">Tidak ada simulasi yang cocok. Ubah pencarian atau reset filter.</td></tr>
+                <tr class="empty-row hidden"><td colspan="10">No simulations match. Change the search or reset the filter.</td></tr>
                 </tbody>
             </table>
         </div>
     </section>
 </div>
-
 }
 </div>
 

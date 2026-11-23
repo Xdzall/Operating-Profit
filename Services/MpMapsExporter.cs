@@ -130,7 +130,7 @@ public static class MpMapsExporter
             ws.SheetView.FreezeColumns(B);
         }
 
-        var infoWs = wb.Worksheets.Add("Info Simulasi");
+        var infoWs = wb.Worksheets.Add("Simulation Info");
         infoWs.Cell(1, 1).Value = title;
         infoWs.Cell(1, 1).Style.Font.SetBold().Font.SetFontSize(13);
         var line = 3;
@@ -145,9 +145,9 @@ public static class MpMapsExporter
         if (zero.Count > 0)
         {
             line++;
-            infoWs.Cell(line++, 1).Value = "Catatan: model dengan qty simulasi 0 yang masih menanggung fixed non-labor. " +
-                "Fixed ini tidak bisa ditulis per unit di sheet bulan, jadi bila file ini di-upload ulang OP-nya tidak ikut terhitung.";
-            infoWs.Cell(line, 1).Value = "Bulan"; infoWs.Cell(line, 2).Value = "Model"; infoWs.Cell(line, 3).Value = "Fixed non-labor (Juta IDR)";
+            infoWs.Cell(line++, 1).Value = "Note: models with a simulated qty of 0 that still carry non-labor fixed cost. " +
+                "This fixed cost cannot be written per unit on the month sheets, so it is not counted in OP if this file is uploaded again.";
+            infoWs.Cell(line, 1).Value = "Month"; infoWs.Cell(line, 2).Value = "Model"; infoWs.Cell(line, 3).Value = "Non-labor fixed (million IDR)";
             infoWs.Range(line, 1, line, 3).Style.Font.SetBold();
             line++;
             foreach (var r in zero.OrderBy(r => r.MonthNo).ThenBy(r => r.ModelCode))

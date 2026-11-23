@@ -17,7 +17,7 @@ public class SimulasiController(DatasetService datasets, SimulationService sims)
         {
             if (data?.Dataset.Id != run.DatasetId)
             {
-                TempData["Error"] = "Data dasar aktif berbeda dari simulasi ini. Aktifkan kembali data dasar asal di halaman Data dasar sebelum mengedit ulang.";
+                TempData["Error"] = "The active base data differs from this simulation. Activate the original base data on the Base data page before editing again.";
                 return RedirectToAction("Index", "Perbandingan", new { id = run.Id });
             }
             vm.FromRun = run;
@@ -32,7 +32,7 @@ public class SimulasiController(DatasetService datasets, SimulationService sims)
     public async Task<IActionResult> Preview([FromBody] SimulationInput input, CancellationToken ct)
     {
         var r = await sims.RunAsync(input, ct);
-        if (r is null) return BadRequest(new { error = "Belum ada data dasar aktif." });
+        if (r is null) return BadRequest(new { error = "There is no active base data yet." });
         return Json(new
         {
             @base = Summary(r.Base),
@@ -51,14 +51,14 @@ public class SimulasiController(DatasetService datasets, SimulationService sims)
         var dQty = Math.Round(req.DQty);
         var dPrice = req.DPrice;
         if (!double.IsFinite(dQty) || !double.IsFinite(dPrice) || dPrice <= -1)
-            return BadRequest(new { error = "Skenario tidak valid: perubahan harga harus lebih besar dari -100%." });
+            return BadRequest(new { error = "Invalid scenario: the price change must be greater than -100%." });
         // Tanpa kunci produk, skenario 0/0 tidak berarti apa-apa. Untuk satu baris yang disesuaikan user,
         // 0/0 boleh: artinya dampak menghapus perubahan produk itu.
         if (dQty == 0 && dPrice == 0 && req.Keys is not { Count: > 0 })
-            return BadRequest(new { error = "Isi perubahan qty atau harga untuk skenario." });
+            return BadRequest(new { error = "Enter a qty or price change for the scenario." });
 
         var list = await sims.RecommendAsync(req.Input ?? new SimulationInput(), new ProductChange(dQty, dPrice), req.Keys, ct);
-        if (list is null) return BadRequest(new { error = "Belum ada data dasar aktif." });
+        if (list is null) return BadRequest(new { error = "There is no active base data yet." });
         var positive = list.Count(x => x.DeltaOp > 0.05);
         return Json(new
         {

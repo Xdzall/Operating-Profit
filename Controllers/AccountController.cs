@@ -29,7 +29,7 @@ public class AccountController(UserService users) : Controller
     {
         if (string.IsNullOrWhiteSpace(vm.UserName) || string.IsNullOrEmpty(vm.Password))
         {
-            vm.Error = "Isi username dan password.";
+            vm.Error = "Enter your username and password.";
             return View(vm);
         }
         var r = await users.LoginAsync(vm.UserName, vm.Password, ct);
@@ -39,13 +39,13 @@ public class AccountController(UserService users) : Controller
                 await SignInAsync(r.User!, vm.Remember);
                 return r.User!.MustChangePassword ? RedirectToAction(nameof(Password)) : LocalRedirect(SafeReturn(vm.ReturnUrl));
             case LoginOutcome.Locked:
-                vm.Error = $"Terlalu banyak percobaan gagal. Coba lagi setelah pukul {r.LockedUntil:HH:mm}.";
+                vm.Error = $"Too many failed attempts. Try again after {r.LockedUntil:HH:mm}.";
                 break;
             case LoginOutcome.Inactive:
-                vm.Error = "Akun ini dinonaktifkan. Hubungi admin.";
+                vm.Error = "This account is deactivated. Contact an administrator.";
                 break;
             default:
-                vm.Error = "Username atau password salah.";
+                vm.Error = "Incorrect username or password.";
                 break;
         }
         vm.Password = "";
@@ -74,14 +74,14 @@ public class AccountController(UserService users) : Controller
         if (await users.AnyAsync(ct)) return RedirectToAction(nameof(Login));
         if (vm.Password != vm.Confirm)
         {
-            vm.Error = "Konfirmasi password tidak sama.";
+            vm.Error = "The passwords do not match.";
             return View(vm);
         }
         try
         {
             var admin = await users.CreateAsync(vm.UserName ?? "", vm.DisplayName ?? "", AppUser.RoleAdmin, vm.Password ?? "", false, "setup", ct);
             await SignInAsync(admin, false);
-            TempData["Flash"] = $"Akun admin \"{admin.UserName}\" dibuat. Buat akun Finance di menu Pengguna.";
+            TempData["Flash"] = $"Admin account \"{admin.UserName}\" created. Create Finance accounts under Users.";
             return RedirectToAction("Index", "Users");
         }
         catch (InvalidOperationException ex)
@@ -102,17 +102,17 @@ public class AccountController(UserService users) : Controller
         vm.Forced = User.FindFirst(AppClaims.MustChange) is not null;
         if (vm.Next != vm.Confirm)
         {
-            vm.Error = "Konfirmasi password baru tidak sama.";
+            vm.Error = "The new passwords do not match.";
             return View(vm);
         }
         try
         {
-            var id = User.UserId() ?? throw new KeyNotFoundException("Sesi tidak valid.");
+            var id = User.UserId() ?? throw new KeyNotFoundException("Invalid session.");
             await users.ChangePasswordAsync(id, vm.Current ?? "", vm.Next ?? "", ct);
             // Security stamp berubah: masuk ulang dengan klaim baru (sesi lain otomatis keluar).
             var user = await users.FindAsync(id, ct);
             await SignInAsync(user!, false);
-            TempData["Flash"] = "Password berhasil diganti.";
+            TempData["Flash"] = "Password changed.";
             return Redirect(Url.Content("~/simulasi"));
         }
         catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException)

@@ -34,7 +34,7 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
     /// <summary>Upload 1 file (CU + CS) atau 2 file (line CU dan line CS) yang digabung menjadi satu data dasar.</summary>
     public async Task<Dataset> ImportAsync(IReadOnlyList<(Stream Stream, string FileName)> files, string user, string? notes, CancellationToken ct = default)
     {
-        if (files.Count is < 1 or > 2) throw new InvalidOperationException("Upload 1 file (CU + CS) atau 2 file (line CU dan line CS).");
+        if (files.Count is < 1 or > 2) throw new InvalidOperationException("Upload 1 file (CU + CS) or 2 files (CU line and CS line).");
         var parts = files.Select(f => (f.FileName, MpMapsImporter.Read(f.Stream))).ToList();
         var result = DatasetBuilder.Merge(parts);
 
@@ -59,7 +59,7 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
         };
 
         if (await db.Datasets.AnyAsync(d => d.FileHash == ds.FileHash && !d.HasErrors, ct))
-            ds.Issues.Add(new DatasetIssue { Severity = "Info", Code = "SAME_FILE", Message = "File yang sama persis sudah pernah di-upload." });
+            ds.Issues.Add(new DatasetIssue { Severity = "Info", Code = "SAME_FILE", Message = "The exact same file has been uploaded before." });
 
         await SaveAsActiveAsync(ds, activate: !ds.HasErrors, ct);
         return ds;
@@ -69,25 +69,25 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
     public async Task<Dataset> CreateFromRunAsync(int runId, string user, CancellationToken ct = default)
     {
         var run = await db.SimulationRuns.AsNoTracking().FirstOrDefaultAsync(r => r.Id == runId, ct)
-                  ?? throw new KeyNotFoundException("Log simulasi tidak ditemukan.");
-        var source = await GetAsync(run.DatasetId, ct) ?? throw new InvalidOperationException("Data dasar asal simulasi sudah tidak ada.");
+                  ?? throw new KeyNotFoundException("Simulation log not found.");
+        var source = await GetAsync(run.DatasetId, ct) ?? throw new InvalidOperationException("The original base data of the simulation no longer exists.");
         var p = SimulationService.Normalize(SimulationService.ReadParameters(run));
         var sim = DatasetBuilder.FromSimulation(source.Rows, source.Months, p);
 
         var issues = new List<DatasetIssue>
         {
-            new() { Severity = "Info", Code = "FROM_RUN", Message = $"Dibuat dari simulasi #{run.Number} \"{run.Name}\" (data dasar asal: {source.Dataset.Name}, periode {Fmt.Period(p.MonthStart, p.MonthEnd)})." }
+            new() { Severity = "Info", Code = "FROM_RUN", Message = $"Created from simulation #{run.Number} \"{run.Name}\" (original base data: {source.Dataset.Name}, period {Fmt.Period(p.MonthStart, p.MonthEnd)})." }
         };
         var zero = sim.ZeroQtyWithFixed.Select(r => r.ModelCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (zero.Count > 0)
-            issues.Add(new DatasetIssue { Severity = "Info", Code = "ZERO_QTY", Message = $"{zero.Count} model qty-nya menjadi 0; fixed non-labor tetap dihitung: {string.Join(", ", zero.Take(6))}{(zero.Count > 6 ? ", …" : "")}" });
+            issues.Add(new DatasetIssue { Severity = "Info", Code = "ZERO_QTY", Message = $"{zero.Count} models now have qty 0; non-labor fixed cost is still counted: {string.Join(", ", zero.Take(6))}{(zero.Count > 6 ? ", …" : "")}" });
 
         var ds = new Dataset
         {
-            Name = Trim($"Simulasi #{run.Number} · {run.Name}", 200),
-            FileName = $"Dari simulasi #{run.Number}",
+            Name = Trim($"Simulation #{run.Number} · {run.Name}", 200),
+            FileName = $"From simulation #{run.Number}",
             FileHash = "",
-            Notes = Trim($"Basis: {source.Dataset.Name}", 500),
+            Notes = Trim($"Base: {source.Dataset.Name}", 500),
             UploadedBy = user,
             UploadedAt = DateTime.Now,
             Months = sim.Months,
@@ -120,8 +120,8 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
 
     public async Task ActivateAsync(int id, CancellationToken ct = default)
     {
-        var ds = await db.Datasets.FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw new KeyNotFoundException("Data tidak ditemukan.");
-        if (ds.HasErrors) throw new InvalidOperationException("Data dengan error validasi tidak bisa diaktifkan.");
+        var ds = await db.Datasets.FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw new KeyNotFoundException("Data not found.");
+        if (ds.HasErrors) throw new InvalidOperationException("Data with validation errors cannot be activated.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Datasets.Where(d => d.IsActive).ExecuteUpdateAsync(s => s.SetProperty(d => d.IsActive, false), ct);
         ds.IsActive = true;
@@ -132,10 +132,10 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
 
     public async Task DeleteAsync(int id, CancellationToken ct = default)
     {
-        var ds = await db.Datasets.FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw new KeyNotFoundException("Data tidak ditemukan.");
-        if (ds.IsActive) throw new InvalidOperationException("Data yang sedang aktif tidak bisa dihapus.");
+        var ds = await db.Datasets.FirstOrDefaultAsync(d => d.Id == id, ct) ?? throw new KeyNotFoundException("Data not found.");
+        if (ds.IsActive) throw new InvalidOperationException("The active data cannot be deleted.");
         if (await db.SimulationRuns.AnyAsync(r => r.DatasetId == id, ct))
-            throw new InvalidOperationException("Data ini dipakai oleh log simulasi; hapus log terkait lebih dulu.");
+            throw new InvalidOperationException("This data is used by simulation logs; delete those logs first.");
         db.Datasets.Remove(ds);
         await db.SaveChangesAsync(ct);
         Invalidate(cache);
@@ -197,7 +197,7 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
                 if (!isSet || r.UnitType == "CU" || (!hasCu && r.UnitType == "CS")) qty[k] += r.Qty;
             }
             var members = g.Select(r => r.ModelCode).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
-            var models = isSet ? string.Join(" + ", g.Select(r => r.UnitType).Where(t => t is "CU" or "CS").Distinct().OrderByDescending(x => x)) : "Model tunggal";
+            var models = isSet ? string.Join(" + ", g.Select(r => r.UnitType).Where(t => t is "CU" or "CS").Distinct().OrderByDescending(x => x)) : "Single model";
             list.Add(new ProductInfo(g.Key, isSet ? "Set" : "Model", first.Series, first.Customer, first.Region, models, qty, units, sales, members));
         }
         return list;

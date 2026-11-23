@@ -1,10 +1,11 @@
 @model LoginViewModel
 @{
-    ViewData["Title"] = "Masuk";
+    ViewData["Title"] = "Sign in";
     Layout = "_AuthLayout";
 }
-<div class="card-head"><div><h2>Masuk</h2><p>Gunakan akun yang dibuat oleh admin.</p></div></div>
-<form class="card-body auth-form" method="post" action="~/masuk">
+<span class="lock" aria-hidden="true">@Icons.Get("lock", 18)</span>
+<div class="card-intro"><h2>Sign in</h2><p>Use the account created by your administrator.</p></div>
+<form class="auth-form" method="post" action="~/masuk">
     @Html.AntiForgeryToken()
     <input type="hidden" name="ReturnUrl" value="@Model.ReturnUrl" />
     @if (Model.Error is not null)
@@ -17,7 +18,7 @@
     <label class="field">Password
         <input class="input" name="Password" type="password" autocomplete="current-password" required />
     </label>
-    <label class="check"><input type="checkbox" name="Remember" value="true" checked="@Model.Remember" /> Ingat saya di perangkat ini (7 hari)</label>
-    <button class="btn btn-primary btn-block" type="submit" data-busy-label="Sedang masuk…">Masuk</button>
-    <p class="small muted">Lupa password? Minta admin mereset password Anda.</p>
+    <label class="check"><input type="checkbox" name="Remember" value="true" checked="@Model.Remember" /> Keep me signed in on this device (7 days)</label>
+    <button class="btn btn-primary btn-block" type="submit" data-busy-label="Signing in…">Sign in</button>
 </form>
+<div class="auth-help">@Icons.Get("shield", 14) <span>Forgot your password? Ask an administrator to reset it.</span></div>

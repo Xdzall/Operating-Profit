@@ -1,42 +1,41 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@ViewData["Title"] · Operating Profit</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="preload" href="~/lib/inter/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="~/css/app.css" asp-append-version="true" />
     <link rel="icon" href="~/favicon.ico" />
 </head>
 <body class="auth-body">
 <main class="auth-shell">
-    <aside class="auth-aside" aria-label="Tentang aplikasi">
+    <aside class="auth-aside" aria-label="About the app">
         <div class="auth-brand">
-            <span class="brand-mark" aria-hidden="true">P</span>
+            <span class="brand-mark" aria-hidden="true">@Icons.Get("trending-up", 20)</span>
             <div>
-                <div class="auth-brand-name">Panasonic</div>
-                <div class="auth-brand-sub">Operating Profit</div>
+                <div class="auth-brand-name">Operating Profit</div>
+                <div class="auth-brand-sub">Panasonic · PMI</div>
             </div>
         </div>
-        <div class="org-card">
-            <div class="org-title">BU Air Conditioner</div>
-            <div class="org-sub">FY2026 · Apr–Mar</div>
+        <div class="auth-main">
+            <span class="auth-org">@Icons.Get("building", 14) Panasonic Manufacturing Indonesia · FY2026 Apr–Mar</span>
+            <p class="auth-lead">Operating profit simulation from MP Maps data.</p>
+            <p>Change the exchange rate, sales qty and sales price per model, see the impact on operating profit, then save and compare the results.</p>
+            <ul class="auth-points">
+                <li><span class="pt-icon">@Icons.Get("calculator", 18)</span><div><b>Simulate per set or per unit</b><span>Combine or split CU+CS, with a ranking of the most profitable models.</span></div></li>
+                <li><span class="pt-icon">@Icons.Get("git-compare-arrows", 18)</span><div><b>Compare before & after</b><span>Profit bridge, OP by month, download as an MP Maps Excel file.</span></div></li>
+                <li><span class="pt-icon">@Icons.Get("database", 18)</span><div><b>Controlled base data</b><span>Upload validated MP Maps files or use a simulation result as the base.</span></div></li>
+            </ul>
         </div>
-        <p class="auth-lead">Simulasi laba operasional dari data MP Maps.</p>
-        <p>Ubah kurs, qty, dan harga per model, lihat dampaknya ke laba, lalu simpan dan bandingkan hasilnya.</p>
-        <ul class="auth-points">
-            <li>@Icons.Get("sliders", 15) <span>Simulasi per set CU+CS atau per unit, dengan rekomendasi model paling profit.</span></li>
-            <li>@Icons.Get("compare", 15) <span>Bandingkan sebelum dan sesudah, lalu unduh sebagai Excel MP Maps.</span></li>
-            <li>@Icons.Get("database", 15) <span>Data dasar dari upload MP Maps atau dari hasil simulasi.</span></li>
-        </ul>
-        <div class="side-foot"><span class="dot-live"></span> Simulasi OP <span class="ver">v1.0</span></div>
+        <div class="auth-foot"><span class="dot-live"></span> Operating Profit Simulation v1.0 · Panasonic Manufacturing Indonesia</div>
     </aside>
-    <section class="card auth-card">
-        @RenderBody()
+    <section class="auth-side">
+        <div class="card auth-card">
+            @RenderBody()
+        </div>
+        <p class="auth-legal">Access restricted to registered users</p>
     </section>
-    <p class="auth-foot">Panasonic Manufacturing Indonesia · akses khusus pengguna terdaftar</p>
 </main>
 <script src="~/js/app.js" asp-append-version="true"></script>
 @await RenderSectionAsync("Scripts", required: false)

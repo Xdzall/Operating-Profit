@@ -1,92 +1,127 @@
 @model UsersViewModel
 @{
-    ViewData["Title"] = "Pengguna";
-    ViewData["Subtitle"] = "Buat dan kelola akun Finance dan Admin.";
+    ViewData["Title"] = "Users"; ViewData["PageIcon"] = "users";
+    ViewData["Subtitle"] = "Create and manage Finance and Admin accounts in one place.";
     ViewData["Nav"] = "users";
     var credential = (TempData["Credential"] as string)?.Split('\n');
     var formRole = TempData["FormRole"] as string ?? AppUser.RoleFinance;
-    var activeUsers = Model.Users.Count(u => u.IsActive);
+    var now = DateTime.Now;
+    var activeUsers = Model.Users.Count(u => u.IsActive && !(u.LockoutEnd is { } l && l > now) && !u.MustChangePassword);
+    var tempUsers = Model.Users.Count(u => u.IsActive && u.MustChangePassword);
+    var lockedUsers = Model.Users.Count(u => u.IsActive && u.LockoutEnd is { } l && l > now);
+    var inactiveUsers = Model.Users.Count(u => !u.IsActive);
+    var admins = Model.Users.Count(u => u.Role == AppUser.RoleAdmin);
+    string Initials(string name) => string.Concat(name.Split(' ', '.', '_').Where(s => s.Length > 0).Take(2).Select(s => char.ToUpperInvariant(s[0])));
 }
 
-<section class="card account-overview" aria-label="Ringkasan pengguna">
-    <div><span class="muted small">Total akun</span><b>@Model.Users.Count</b></div>
-    <div><span class="muted small">Aktif</span><b>@activeUsers</b></div>
-    <div><span class="muted small">Nonaktif</span><b>@(Model.Users.Count - activeUsers)</b></div>
-    <p class="small muted">Kelola akses dan password pengguna dari satu tempat.</p>
+@section PageActions {
+    <a class="btn btn-primary" href="#createAccount" onclick="setTimeout(() => document.querySelector('[name=userName]')?.focus(), 50)">@Icons.Get("plus", 16) Create account</a>
+}
+
+<section class="kpi-grid" aria-label="User summary">
+    <div class="kpi-card">
+        <div class="kpi-head"><span class="kpi-label">Total accounts</span><span class="kpi-icon">@Icons.Get("users", 15)</span></div>
+        <div class="kpi-value">@Model.Users.Count</div>
+        <div class="kpi-foot"><span>Finance @(Model.Users.Count - admins) · Admin @admins</span></div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-head"><span class="kpi-label">Active</span><span class="kpi-icon">@Icons.Get("check", 15)</span></div>
+        <div class="kpi-value">@activeUsers</div>
+        <div class="kpi-foot"><span>can sign in right now</span></div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-head"><span class="kpi-label">Temporary password</span><span class="kpi-icon">@Icons.Get("key", 15)</span></div>
+        <div class="kpi-value">@tempUsers</div>
+        <div class="kpi-foot"><span>must change at first sign-in</span></div>
+    </div>
+    <div class="kpi-card">
+        <div class="kpi-head"><span class="kpi-label">Locked / inactive</span><span class="kpi-icon">@Icons.Get("lock", 15)</span></div>
+        <div class="kpi-value">@(lockedUsers + inactiveUsers)</div>
+        <div class="kpi-foot"><span>@lockedUsers locked · @inactiveUsers inactive</span></div>
+    </div>
 </section>
 
 @if (credential is { Length: 4 })
 {
     <section class="card credential-card" aria-labelledby="credTitle">
         <div class="card-head">
-            <div><h2 id="credTitle">Password sementara untuk @credential[2]</h2><p>Hanya ditampilkan sekali. Salin dan berikan ke pengguna; password wajib diganti saat login pertama.</p></div>
+            <div><h2 id="credTitle"><span class="card-icon" aria-hidden="true">@Icons.Get("key-round", 16)</span>Temporary password for @credential[2]</h2><p>Shown only once. Copy it and give it to the user; the password must be changed at the first sign-in.</p></div>
         </div>
         <div class="card-body credential-body">
             <div class="kv"><span>Username</span><b>@credential[0]</b></div>
-            <div class="kv"><span>Password sementara</span><b class="mono" id="tempPassword">@credential[1]</b></div>
-            <div class="kv"><span>Peran</span><b>@credential[3]</b></div>
-            <button class="btn btn-outline btn-sm" type="button" data-copy="Username: @credential[0]&#10;Password: @credential[1]" aria-describedby="copyStatus">@Icons.Get("copy", 14) <span data-copy-label>Salin username & password</span></button>
+            <div class="kv"><span>Temporary password</span><b id="tempPassword">@credential[1]</b></div>
+            <div class="kv"><span>Role</span><b>@credential[3]</b></div>
+            <button class="btn btn-outline btn-sm" type="button" data-copy="Username: @credential[0]&#10;Password: @credential[1]" aria-describedby="copyStatus">@Icons.Get("copy", 14) <span data-copy-label>Copy username & password</span></button>
             <p class="small muted" id="copyStatus" role="status"></p>
         </div>
     </section>
 }
 
 <div class="users-grid">
-    <section class="card">
-        <div class="card-head"><div><h2>Buat akun</h2><p>Admin membuat akun; password sementara dibuat otomatis bila dikosongkan.</p></div></div>
-        <form class="card-body auth-form" method="post" action="~/pengguna">
-            @Html.AntiForgeryToken()
-            <label class="field">Username <span class="field-hint">huruf, angka, titik, garis bawah, minus</span>
-                <input class="input" name="userName" value="@TempData["FormUserName"]" autocapitalize="none" spellcheck="false" minlength="3" maxlength="60" pattern="[A-Za-z0-9._\-]+" required placeholder="mis. budi.finance" />
-            </label>
-            <label class="field">Nama tampilan
-                <input class="input" name="displayName" value="@TempData["FormDisplayName"]" maxlength="100" placeholder="mis. Budi Santoso" />
-            </label>
-            <label class="field">Peran
-                <select class="input" name="role">
-                    <option value="@AppUser.RoleFinance" selected="@(formRole == AppUser.RoleFinance)">Finance: simulasi, perbandingan, data dasar</option>
-                    <option value="@AppUser.RoleAdmin" selected="@(formRole == AppUser.RoleAdmin)">Admin: semua fitur + kelola pengguna</option>
-                </select>
-            </label>
-            <label class="field">Password awal <span class="field-hint">Opsional · kosong = dibuat otomatis</span>
-                <input class="input" name="password" type="password" autocomplete="new-password" minlength="@UserService.MinPasswordLength" maxlength="128" placeholder="Dibuat otomatis" />
-            </label>
-            <button class="btn btn-primary" type="submit">@Icons.Get("plus", 16) Buat akun</button>
-        </form>
-        <div class="card-body role-help">
-            <h3>Hak akses</h3>
-            <table class="tbl compact">
-                <thead><tr><th>Fitur</th><th>Finance</th><th>Admin</th></tr></thead>
-                <tbody>
-                <tr><td>Simulasi, perbandingan, unduh Excel</td><td>@Icons.Get("check", 14, "tone-up")</td><td>@Icons.Get("check", 14, "tone-up")</td></tr>
-                <tr><td>Upload & aktifkan data dasar</td><td>@Icons.Get("check", 14, "tone-up")</td><td>@Icons.Get("check", 14, "tone-up")</td></tr>
-                <tr><td>Hapus log simulasi</td><td class="small">milik sendiri</td><td class="small">semua</td></tr>
-                <tr><td>Hapus data dasar</td><td>–</td><td>@Icons.Get("check", 14, "tone-up")</td></tr>
-                <tr><td>Kelola pengguna</td><td>–</td><td>@Icons.Get("check", 14, "tone-up")</td></tr>
-                </tbody>
-            </table>
-        </div>
-    </section>
+    <div class="stack">
+        <section class="card" id="createAccount">
+            <div class="card-head"><div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("user-plus", 16)</span>Create account</h2><p>A temporary password is generated automatically when left empty.</p></div></div>
+            <form class="card-body auth-form" method="post" action="~/pengguna">
+                @Html.AntiForgeryToken()
+                <label class="field">Username <span class="field-hint">letters, digits, dot, underscore, hyphen</span>
+                    <input class="input" name="userName" value="@TempData["FormUserName"]" autocapitalize="none" spellcheck="false" minlength="3" maxlength="60" pattern="[A-Za-z0-9._\-]+" required placeholder="e.g. budi.finance" />
+                </label>
+                <label class="field">Display name
+                    <input class="input" name="displayName" value="@TempData["FormDisplayName"]" maxlength="100" placeholder="e.g. Budi Santoso" />
+                </label>
+                <label class="field">Role
+                    <select class="input" name="role">
+                        <option value="@AppUser.RoleFinance" selected="@(formRole == AppUser.RoleFinance)">Finance: simulation, comparison, base data</option>
+                        <option value="@AppUser.RoleAdmin" selected="@(formRole == AppUser.RoleAdmin)">Admin: all features + user management</option>
+                    </select>
+                </label>
+                <label class="field">Initial password <span class="field-hint">Optional · empty = generated automatically</span>
+                    <input class="input" name="password" type="password" autocomplete="new-password" minlength="@UserService.MinPasswordLength" maxlength="128" placeholder="Generated automatically" />
+                </label>
+                <button class="btn btn-primary" type="submit">@Icons.Get("plus", 16) Create account</button>
+            </form>
+        </section>
+        <section class="card">
+            <div class="card-head"><div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("shield", 16)</span>Access rights</h2></div></div>
+            <div class="table-wrap">
+                <table class="tbl compact">
+                    <thead><tr><th>Feature</th><th>Finance</th><th>Admin</th></tr></thead>
+                    <tbody>
+                    <tr><td>Simulation, comparison, Excel download</td><td>@Icons.Get("check", 15, "tone-up")</td><td>@Icons.Get("check", 15, "tone-up")</td></tr>
+                    <tr><td>Upload & activate base data</td><td>@Icons.Get("check", 15, "tone-up")</td><td>@Icons.Get("check", 15, "tone-up")</td></tr>
+                    <tr><td>Delete simulation logs</td><td class="small muted">own logs</td><td class="small muted">all</td></tr>
+                    <tr><td>Delete base data</td><td class="muted">–</td><td>@Icons.Get("check", 15, "tone-up")</td></tr>
+                    <tr><td>Manage users</td><td class="muted">–</td><td>@Icons.Get("check", 15, "tone-up")</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
 
     <section class="card">
-        <div class="card-head"><div><h2>Daftar akun</h2><p>Reset password, ubah peran, atau nonaktifkan akun.</p></div><div class="actions"><span class="pill pill-gray">@Model.Users.Count akun</span></div></div>
-        <div class="list-filters" data-filter-for="userTable">
-            <label class="field list-search">Cari akun<input class="input" type="search" data-f="q" placeholder="Nama atau username" /></label>
-            <label class="field">Peran<select class="input" data-f="role"><option value="">Semua peran</option><option value="Admin">Admin</option><option value="Finance">Finance</option></select></label>
-            <label class="field">Status<select class="input" data-f="status"><option value="">Semua status</option><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option><option value="terkunci">Terkunci</option><option value="sementara">Password sementara</option></select></label>
-            <button class="btn btn-outline" type="button" data-filter-reset>Reset filter</button>
-            <p class="small muted list-count" role="status"><b data-count-for="userTable">@Model.Users.Count</b> akun ditampilkan <span data-filter-active></span></p>
+        <div class="card-head"><div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("users", 16)</span>Accounts</h2><p>Reset passwords, change roles or deactivate accounts.</p></div><span class="pill pill-gray">@Model.Users.Count @(Model.Users.Count == 1 ? "account" : "accounts")</span></div>
+        <div class="toolbar" data-filter-for="userTable">
+            <div class="input-wrap">@Icons.Get("search", 15)<input class="input" type="search" data-f="q" aria-label="Search accounts" placeholder="Name or username" /></div>
+            <select class="input" data-f="role" aria-label="Role"><option value="">All roles</option><option value="Admin">Admin</option><option value="Finance">Finance</option></select>
+            <select class="input" data-f="status" aria-label="Status"><option value="">All statuses</option><option value="aktif">Active</option><option value="nonaktif">Inactive</option><option value="terkunci">Locked</option><option value="sementara">Temporary password</option></select>
+            <button class="btn btn-ghost" type="button" data-filter-reset>Reset filter</button>
+            <p class="list-count" role="status"><b data-count-for="userTable">@Model.Users.Count</b> <span data-one="account" data-many="accounts">@(Model.Users.Count == 1 ? "account" : "accounts")</span> shown <span data-filter-active></span></p>
         </div>
-        <div class="table-wrap" tabindex="0" role="region" aria-label="Daftar akun, geser untuk kolom lainnya">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Accounts, scroll for more columns">
             <table class="tbl identity-table" id="userTable">
-                <thead><tr><th>Akun</th><th>Peran</th><th>Status</th><th>Login terakhir</th><th><span class="sr-only">Tindakan</span></th></tr></thead>
+                <thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Last sign-in</th><th class="num"><span class="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                 @foreach (var u in Model.Users)
                 {
                     var self = u.Id == Model.CurrentUserId;
-                    var locked = u.LockoutEnd is { } l && l > DateTime.Now;
+                    var locked = u.LockoutEnd is { } l && l > now;
                     <tr data-row data-search="@((u.DisplayName + " " + u.UserName).ToLowerInvariant())" data-role="@u.Role" data-status="@(!u.IsActive ? "nonaktif" : locked ? "terkunci" : u.MustChangePassword ? "sementara" : "aktif")" class="@(self ? "is-changed" : "")">
-                        <td><div class="cell-main">@u.DisplayName @if (self) { <span class="tag">Anda</span> }</div><div class="cell-sub">@u.UserName · dibuat @Fmt.Date(u.CreatedAt)@(string.IsNullOrEmpty(u.CreatedBy) ? "" : " oleh " + u.CreatedBy)</div></td>
+                        <td>
+                            <div class="account-cell">
+                                <span class="avatar">@Initials(u.DisplayName)</span>
+                                <div><div class="cell-main">@u.DisplayName @if (self) { <span class="tag">You</span> }</div><div class="cell-sub">@@@u.UserName · created @Fmt.Date(u.CreatedAt)@(string.IsNullOrEmpty(u.CreatedBy) ? "" : " by " + u.CreatedBy)</div></div>
+                            </div>
+                        </td>
                         <td>
                             @if (self)
                             {
@@ -94,48 +129,48 @@
                             }
                             else
                             {
-                                <form class="role-form" method="post" action="~/pengguna/@u.Id/peran" data-confirm="Simpan perubahan peran @u.UserName? Sesi pengguna ini akan berakhir." data-confirm-title="Ubah peran pengguna" data-confirm-yes="Simpan peran">
+                                <form class="role-form" method="post" action="~/pengguna/@u.Id/peran" data-confirm="Save the role change for @u.UserName? This user's session will end." data-confirm-title="Change user role" data-confirm-yes="Save role">
                                     @Html.AntiForgeryToken()
-                                    <select class="input sm role-select" name="role" aria-label="Peran @u.UserName" data-role-original="@u.Role">
+                                    <select class="input sm role-select" name="role" aria-label="Role of @u.UserName" data-role-original="@u.Role" style="text-align:left;font-family:var(--font-body)">
                                         <option value="@AppUser.RoleFinance" selected="@(u.Role == AppUser.RoleFinance)">Finance</option>
                                         <option value="@AppUser.RoleAdmin" selected="@(u.Role == AppUser.RoleAdmin)">Admin</option>
                                     </select>
-                                    <button class="btn btn-outline btn-sm" type="submit" data-role-save disabled aria-label="Simpan peran @u.UserName">Simpan</button>
+                                    <button class="btn btn-outline btn-sm" type="submit" data-role-save disabled aria-label="Save role of @u.UserName">Save</button>
                                 </form>
                             }
                         </td>
                         <td>
-                            @if (!u.IsActive) { <span class="pill pill-err">Nonaktif</span> }
-                            else if (locked) { <span class="pill pill-warn">Terkunci s.d. @u.LockoutEnd!.Value.ToString("HH:mm")</span> }
-                            else if (u.MustChangePassword) { <span class="pill pill-warn">Password sementara</span> }
-                            else { <span class="pill pill-ok">Aktif</span> }
+                            @if (!u.IsActive) { <span class="pill pill-gray dot">Inactive</span> }
+                            else if (locked) { <span class="pill pill-err dot">Locked until @u.LockoutEnd!.Value.ToString("HH:mm")</span> }
+                            else if (u.MustChangePassword) { <span class="pill pill-warn dot">Temporary password</span> }
+                            else { <span class="pill pill-ok dot">Active</span> }
                         </td>
-                        <td class="nowrap">@(u.LastLoginAt is { } d ? Fmt.Date(d) : "Belum pernah")</td>
+                        <td class="nowrap @(u.LastLoginAt is null ? "caption" : "muted")">@(u.LastLoginAt is { } d ? Fmt.Date(d) : "Never")</td>
                         <td class="nowrap" style="text-align:right">
                             @if (!self)
                             {
-                                <form class="inline" method="post" action="~/pengguna/@u.Id/reset" data-confirm="Reset password &quot;@u.UserName&quot;? Password lama tidak berlaku lagi dan sesi aktifnya keluar." data-confirm-title="Reset password" data-confirm-yes="Reset">
+                                <form class="inline" method="post" action="~/pengguna/@u.Id/reset" data-confirm="Reset the password of &quot;@u.UserName&quot;? The old password stops working and active sessions are signed out." data-confirm-title="Reset password" data-confirm-yes="Reset">
                                     @Html.AntiForgeryToken()
                                     <button class="btn btn-outline btn-sm" type="submit">@Icons.Get("key", 14) Reset password</button>
                                 </form>
-                                <form class="inline" method="post" action="~/pengguna/@u.Id/status" data-confirm="@(u.IsActive ? $"Nonaktifkan {u.UserName}? Pengguna ini tidak bisa masuk dan sesi aktifnya akan berakhir." : $"Aktifkan kembali {u.UserName}?")" data-confirm-title="@(u.IsActive ? "Nonaktifkan akun" : "Aktifkan akun")" data-confirm-yes="@(u.IsActive ? "Nonaktifkan" : "Aktifkan")">
+                                <form class="inline" method="post" action="~/pengguna/@u.Id/status" data-confirm="@(u.IsActive ? $"Deactivate {u.UserName}? This user can no longer sign in and active sessions will end." : $"Activate {u.UserName} again?")" data-confirm-title="@(u.IsActive ? "Deactivate account" : "Activate account")" data-confirm-yes="@(u.IsActive ? "Deactivate" : "Activate")">
                                     @Html.AntiForgeryToken()
                                     <input type="hidden" name="active" value="@(u.IsActive ? "false" : "true")" />
-                                    <button class="btn btn-outline btn-sm" type="submit">@(u.IsActive ? "Nonaktifkan" : "Aktifkan")</button>
+                                    <button class="btn btn-outline btn-sm" type="submit">@(u.IsActive ? "Deactivate" : "Activate")</button>
                                 </form>
-                                <form class="inline" method="post" action="~/pengguna/@u.Id/hapus" data-confirm="Hapus akun &quot;@u.UserName&quot;? Tindakan ini tidak bisa dibatalkan.">
+                                <form class="inline" method="post" action="~/pengguna/@u.Id/hapus" data-confirm="Delete the account &quot;@u.UserName&quot;? This cannot be undone.">
                                     @Html.AntiForgeryToken()
-                                    <button class="btn btn-ghost btn-sm" type="submit" title="Hapus akun" aria-label="Hapus @u.UserName">@Icons.Get("trash", 15)</button>
+                                    <button class="btn btn-ghost btn-sm btn-icon" type="submit" title="Delete account" aria-label="Delete @u.UserName">@Icons.Get("trash", 15)</button>
                                 </form>
                             }
                             else
                             {
-                                <a class="btn btn-outline btn-sm" href="~/akun/password">@Icons.Get("key", 14) Ganti password</a>
+                                <a class="btn btn-outline btn-sm" href="~/akun/password">@Icons.Get("key", 14) Change password</a>
                             }
                         </td>
                     </tr>
                 }
-                <tr class="empty-row hidden"><td colspan="5">Tidak ada akun yang cocok. Ubah pencarian atau reset filter.</td></tr>
+                <tr class="empty-row hidden"><td colspan="5">No accounts match. Change the search or reset the filter.</td></tr>
                 </tbody>
             </table>
         </div>
