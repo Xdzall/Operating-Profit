@@ -9,7 +9,7 @@
     @Html.AntiForgeryToken()
     @if (Model.Error is not null)
     {
-        <div class="alert alert-err" role="alert">@Icons.Get("alert", 16)<span>@Model.Error</span></div>
+        <div class="alert alert-err" role="alert">@Icons.Get("triangle-alert", 16)<span>@Model.Error</span></div>
     }
     <label class="field">Username <span class="field-hint">3–60 characters: letters, digits, dot, underscore, hyphen</span>
         <input class="input" name="UserName" value="@Model.UserName" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="60" pattern="[A-Za-z0-9._\-]+" required autofocus />

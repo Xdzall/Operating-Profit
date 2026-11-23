@@ -4,6 +4,8 @@
   const data = JSON.parse(document.getElementById('editorData').textContent);
   const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
   const $ = id => document.getElementById(id);
+  // Lucide icons rendered by the server (Services/Icons.cs) for rows built here.
+  const ICON = { calendar: $('iconCalendar')?.innerHTML.trim() || '', reset: $('iconReset')?.innerHTML.trim() || '' };
   const previewStatus = message => {
     if ($('previewStatus')) $('previewStatus').textContent = message;
     $('summary')?.classList.toggle('preview-error', message.startsWith('Failed'));
@@ -38,7 +40,6 @@
   // ---------- State ----------
   const blank = () => ({ monthStart: 1, monthEnd: 12, fxGlobal: null, fxMonth: Array(12).fill(null), products: {}, mode: COMBINED, sim: 'manual' });
   let state = blank();
-  let restoredDraft = false;
   if (data.initial) {
     state = {
       monthStart: data.initial.monthStart, monthEnd: data.initial.monthEnd, fxGlobal: data.initial.fxGlobal,
@@ -59,7 +60,6 @@
         state.fxMonth = state.fxMonth.concat(Array(12).fill(null)).slice(0, 12).map(v => Number.isFinite(v) && v > 0 ? v : null);
         state.fxGlobal = Number.isFinite(state.fxGlobal) && state.fxGlobal > 0 ? state.fxGlobal : null;
         state.mode = state.mode === SPLIT ? SPLIT : COMBINED;
-        restoredDraft = true;
       }
     } catch (e) { }
   }
@@ -79,11 +79,9 @@
   const same = (a, b) => a && b && (a.dPrice || 0) === (b.dPrice || 0) && Array.from({ length: 12 }, (_, i) => qtyAt(a, i) === qtyAt(b, i)).every(Boolean);
   const saveDraft = () => {
     if (data.initial) return;
-    try {
-      localStorage.setItem(draftKey, JSON.stringify(state));
-      $('draftStatus').textContent = restoredDraft ? 'Draft restored from this device. Further changes are saved automatically.' : 'Draft saved on this device.';
-    } catch (e) { $('draftStatus').textContent = 'The draft could not be saved on this device. Save the simulation before leaving the page.'; }
-    $('draftStatus').classList.remove('hidden');
+    // Saved silently; only a failure is shown, because unsaved work would be lost on leaving the page.
+    try { localStorage.setItem(draftKey, JSON.stringify(state)); $('draftStatus').classList.add('hidden'); }
+    catch (e) { $('draftStatus').textContent = 'The draft could not be saved on this device. Save the simulation before leaving the page.'; $('draftStatus').classList.remove('hidden'); }
   };
   const changedCount = () => Object.values(state.products).filter(hasAny).length;
   const inPeriod = i => i + 1 >= state.monthStart && i + 1 <= state.monthEnd;
@@ -174,13 +172,13 @@
             <div class="cell-sub">${esc(p.sub)}</div><div class="row-note" data-c="note"></div><div class="mobile-base" data-c="mobilebase"></div></td>
         <td class="product-detail"><div>${esc(p.s)}</div><div class="cell-sub">${esc(p.c)} · ${esc(p.r)}</div></td>
         <td class="num product-base bl" data-c="qty"></td>
-        <td class="num nowrap editable-col"><span class="qty-cell">${signInput('q', 'monthly qty change ' + esc(p.k), false)}<button type="button" class="month-btn" data-months title="Different qty per month" aria-label="Per-month qty for ${esc(p.k)}" aria-expanded="false"><svg class='icon' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='4' width='18' height='18' rx='2'/><line x1='16' y1='2' x2='16' y2='6'/><line x1='8' y1='2' x2='8' y2='6'/><line x1='3' y1='10' x2='21' y2='10'/></svg></button></span></td>
+        <td class="num nowrap editable-col"><span class="qty-cell">${signInput('q', 'monthly qty change ' + esc(p.k), false)}<button type="button" class="month-btn" data-months title="Different qty per month" aria-label="Per-month qty for ${esc(p.k)}" aria-expanded="false">${ICON.calendar}</button></span></td>
         <td class="num product-base" data-c="qsim"></td>
         <td class="num product-base bl" data-c="price"></td>
         <td class="num nowrap editable-col">${signInput('p', 'price change ' + esc(p.k) + ', percent', true)}</td>
         <td class="num product-base" data-c="psim"></td>
         <td class="num product-detail bl" data-c="sales"></td>
-        <td class="reset-col"><button class="btn btn-ghost btn-sm btn-icon" type="button" data-reset title="Reset ${esc(p.k)}" aria-label="Reset ${esc(p.k)}"><svg class='icon' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M3 12a9 9 0 1 0 3-6.7L3 8'/><polyline points='3 3 3 8 8 8'/></svg></button></td>
+        <td class="reset-col"><button class="btn btn-ghost btn-sm btn-icon" type="button" data-reset title="Reset ${esc(p.k)}" aria-label="Reset ${esc(p.k)}">${ICON.reset}</button></td>
       </tr>`).join('') + '<tr class="empty-row hidden"><td colspan="10">No products match the filter.</td></tr>';
     rows = Array.from(body.querySelectorAll('tr[data-idx]'));
     expanded.clear();
@@ -547,12 +545,12 @@
     $('inputMessage').classList.toggle('hidden', !invalid);
     $('inputMessage').textContent = invalid ? (errors[0].getAttribute('aria-label') || 'Simulation input') + ': ' + (errors[0].dataset.error || 'Check the number you entered.') : '';
     $('btnGenerate').disabled = n === 0 || invalid || calculationState !== 'ready';
-    $('needModel').classList.remove('hidden');
-    $('needModel').textContent = invalid ? 'Fix the highlighted input before saving.'
-      : calculationState === 'error' ? 'The calculation did not succeed. Try again before saving.'
-      : calculationState === 'pending' ? 'Waiting for the latest calculation…'
-      : n ? 'Ready to save · ' + n + (n === 1 ? ' model' : ' models') + ' changed. The result becomes a new log under Comparison.'
-      : 'Change the sales qty or sales price of a model to save.';
+    // Only problems are shown under the bridge; the disabled save button explains itself on hover.
+    const note = invalid ? 'Fix the highlighted input before saving.'
+      : calculationState === 'error' ? 'The calculation did not succeed. Try again before saving.' : '';
+    $('needModel').textContent = note;
+    $('readyNote').classList.toggle('hidden', !note);
+    $('btnGenerate').title = n === 0 ? 'Change the sales qty or sales price of a model to save.' : '';
     $('summary').classList.toggle('input-error', invalid);
     $('resetProducts').disabled = n === 0 && !errors.some(input => input.closest('#productSection'));
     $('btnResetAll').disabled = n === 0 && !invalid && !state.fxGlobal && !state.fxMonth.some(v => v > 0)
@@ -563,9 +561,6 @@
     if (full) { renderPeriod(); rows.forEach(renderRow); }
     applyFilter();
     const n = changedCount();
-    $('changedPill').textContent = n + (n === 1 ? ' model changed' : ' models changed');
-    $('changedPill').classList.toggle('pill-info', n > 0);
-    $('changedPill').classList.toggle('pill-gray', n === 0);
     $('kpiChanged').textContent = nf0.format(n);
     updateTotals();
     $('resetProducts').disabled = n === 0 && !invalidInputs().some(input => input.closest('#productSection'));
@@ -588,13 +583,8 @@
   /** Total qty change over the period for the current view (sets count CU units = AC units in the combined view). */
   function qtyTotal() { return items_().reduce((a, p) => a + qtyDelta(p, effective(p).ch), 0); }
   function updateTotals() {
-    if (!$('qtyTotalPill')) return; // page rendered by an older view
     const t = qtyTotal(), count = state.monthEnd - state.monthStart + 1;
     const unit = state.mode === SPLIT ? ' units (CU and CS counted separately)' : ' units';
-    $('qtyTotalPill').textContent = 'Δ qty ' + dint(t) + (state.mode === SPLIT ? ' units' : ' units');
-    $('qtyTotalPill').title = 'Total qty change in the period' + (state.mode === SPLIT ? ', CU and CS counted separately' : ', one set = one AC unit');
-    $('qtyTotalPill').classList.toggle('pill-info', Math.abs(t) >= 0.5);
-    $('qtyTotalPill').classList.toggle('pill-gray', Math.abs(t) < 0.5);
     $('kpiChangedCap').textContent = 'Δ qty ' + dint(t) + unit + ' · ' + count + (count === 1 ? ' month' : ' months');
   }
   $('retryPreview').addEventListener('click', () => { ++seq; preview(); });
@@ -633,9 +623,6 @@
     $('recWrap').classList.toggle('hidden', !on);
     $('recFoot').classList.toggle('hidden', !on);
     $('manualWrap').classList.toggle('hidden', on);
-    $('simModeHint').textContent = on
-      ? 'The most profitable models are listed first. Enter qty and percent up/down per model as you like.'
-      : 'Enter qty and price per model freely.';
     if (on) {
       if (scenario().empty) recQty.value = '10';   // skenario awal supaya urutan langsung tampil
       scheduleRank(0);
@@ -699,12 +686,12 @@
         <td class="nowrap"><div class="cell-main">${esc(item.k)} <span class="tag ${item.kind === 'model' ? '' : 'tag-set'}">${item.tag}</span><span class="sr-only row-status"></span></div>
             <div class="cell-sub">${esc(item.sub)}</div><div class="row-note" data-c="note"></div></td>
         <td class="num bl" data-c="qty"></td>
-        <td class="num nowrap editable-col"><span class="qty-cell">${signInput('q', 'monthly qty change ' + esc(item.k), false)}<button type="button" class="month-btn" data-months title="Different qty per month (opens in Manual)" aria-label="Per-month qty for ${esc(item.k)}"><svg class='icon' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='4' width='18' height='18' rx='2'/><line x1='16' y1='2' x2='16' y2='6'/><line x1='8' y1='2' x2='8' y2='6'/><line x1='3' y1='10' x2='21' y2='10'/></svg></button></span></td>
+        <td class="num nowrap editable-col"><span class="qty-cell">${signInput('q', 'monthly qty change ' + esc(item.k), false)}<button type="button" class="month-btn" data-months title="Different qty per month (opens in Manual)" aria-label="Per-month qty for ${esc(item.k)}">${ICON.calendar}</button></span></td>
         <td class="num bl" data-c="price"></td>
         <td class="num nowrap editable-col">${signInput('p', 'price change ' + esc(item.k) + ', percent', true)}</td>
         <td class="num bl"><b class="${toneCls(x.dOp)}">${dmn(x.dOp)}</b><div class="cell-sub">OP ${mn(x.opNow)} → ${mn(x.opAfter)}</div></td>
         <td class="num" data-c="own"><span class="muted">–</span></td>
-        <td class="reset-col"><button class="btn btn-ghost btn-sm btn-icon" type="button" data-reset title="Reset ${esc(item.k)}" aria-label="Reset ${esc(item.k)}"><svg class='icon' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M3 12a9 9 0 1 0 3-6.7L3 8'/><polyline points='3 3 3 8 8 8'/></svg></button></td>
+        <td class="reset-col"><button class="btn btn-ghost btn-sm btn-icon" type="button" data-reset title="Reset ${esc(item.k)}" aria-label="Reset ${esc(item.k)}">${ICON.reset}</button></td>
       </tr>`;
     }).join('') || '<tr class="empty-row"><td colspan="9">No models match the filter.</td></tr>';
     $('recBody').querySelectorAll('tr[data-key]').forEach(tr => { renderRankRow(tr); ownDelta(tr.dataset.key, 0); });
@@ -821,7 +808,8 @@
   /** Collapsed card: the subtitle shows the current period and FX so nothing is hidden. */
   function updatePeriodSub() {
     const sec = $('periodSection'), sub = $('periodSub'); if (!sec || !sub) return;
-    if (!sec.classList.contains('collapsed')) { sub.textContent = 'Changes apply within this period.'; return; }
+    sub.classList.toggle('hidden', !sec.classList.contains('collapsed'));
+    if (!sec.classList.contains('collapsed')) { sub.textContent = ''; return; }
     const ms = $('monthStart'), me = $('monthEnd');
     const fx = parseFloat($('fxGlobal').value);
     const custom = Object.values(state.fxMonth || {}).filter(v => v).length;
@@ -844,100 +832,6 @@
   $('periodSection')?.addEventListener('change', updatePeriodSub);
   $('periodSection')?.addEventListener('input', updatePeriodSub);
   try { if (localStorage.getItem('op.periodCollapsed') === '1') setPeriodCollapsed(true); } catch (e) { }
-
-  // ---------- Volume target allocator ----------
-  // Spreads a total qty change (e.g. +10.000 units in the period) over models and months as whole numbers that add up
-  // exactly to the target (largest-remainder rounding), then writes it as per-month qty changes the user can still edit.
-  const alloc = {
-    dlg: $('allocDialog'), target: $('allocTarget'), scope: $('allocScope'), topN: $('allocTopN'), basis: $('allocBasis'),
-    pattern: $('allocPattern'), months: $('allocMonths'), preview: $('allocPreview'), error: $('allocError'), apply: $('allocApply')
-  };
-  /** Split an integer total over weights so the parts are integers summing exactly to the total. */
-  function largestRemainder(total, weights) {
-    const sign = total < 0 ? -1 : 1, T = Math.abs(Math.round(total));
-    const sum = weights.reduce((a, w) => a + w, 0);
-    const w = sum > 0 ? weights : weights.map(() => 1);
-    const s = sum > 0 ? sum : w.length;
-    if (!w.length) return [];
-    const raw = w.map(x => x / s * T), base = raw.map(Math.floor);
-    let rest = T - base.reduce((a, v) => a + v, 0);
-    raw.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).forEach(([, i]) => { if (rest > 0) { base[i]++; rest--; } });
-    return base.map(v => v * sign);
-  }
-  const periodIdx = () => Array.from({ length: 12 }, (_, i) => i).filter(inPeriod);
-  function renderAllocMonths() {
-    alloc.months.innerHTML = periodIdx().map(i => `<label class="field">${data.months[i].name}<span class="suffix" data-suffix="%"><input class="input num" type="number" min="0" step="any" data-am="${i}" placeholder="0" /></span></label>`).join('');
-  }
-  function allocCandidates() {
-    const scope = alloc.scope.value;
-    let list = scope === 'changed' ? items.filter(isItemChanged) : items.filter(p => matches(p));
-    if (scope === 'top') {
-      const n = Math.max(1, Math.round(+alloc.topN.value || 10));
-      list = [...list].sort((a, b) => sumPeriod(b.q) - sumPeriod(a.q)).slice(0, n);
-    }
-    return list.filter(p => !effective(p).mixed);
-  }
-  function allocPlan() {
-    const target = Math.round(+alloc.target.value);
-    if (!Number.isFinite(target) || target === 0) return { error: 'Enter a non-zero target, e.g. 10000 or -5000.' };
-    const list = allocCandidates();
-    if (!list.length) return { error: 'No models to allocate to. Change the filter or the model choice.' };
-    const idx = periodIdx();
-    let custom = null;
-    if (alloc.pattern.value === 'custom') {
-      custom = idx.map(i => Math.max(0, +(alloc.months.querySelector(`[data-am="${i}"]`)?.value) || 0));
-      if (!custom.some(v => v > 0)) return { error: 'Enter a percentage for at least one month.' };
-    }
-    const weights = list.map(p => alloc.basis.value === 'sales' ? Math.max(0, sumPeriod(p.sa)) : alloc.basis.value === 'equal' ? 1 : Math.max(0, sumPeriod(p.q)));
-    const totals = largestRemainder(target, weights);
-    const plan = list.map((p, k) => {
-      const mw = custom ? custom : alloc.pattern.value === 'flat' ? idx.map(() => 1) : idx.map(i => Math.max(0, p.q[i] || 0));
-      const parts = largestRemainder(totals[k], mw);
-      const arr = Array(12).fill(0);
-      idx.forEach((i, j) => { arr[i] = parts[j] || 0; });
-      return { p, arr, total: totals[k] };
-    });
-    // Qty never goes below zero: report what will really be applied.
-    const applied = plan.reduce((a, x) => a + x.p.q.reduce((s, v, i) => s + (inPeriod(i) ? Math.max(0, v + x.arr[i]) - v : 0), 0), 0);
-    return { plan, target, applied };
-  }
-  function renderAllocPreview() {
-    alloc.months.closest('.alloc-custom').classList.toggle('hidden', alloc.pattern.value !== 'custom');
-    alloc.topN.closest('.field').classList.toggle('hidden', alloc.scope.value !== 'top');
-    const r = allocPlan();
-    alloc.error.classList.add('hidden');
-    if (r.error) { alloc.preview.innerHTML = `<span class="muted">${esc(r.error)}</span>`; alloc.apply.disabled = true; return; }
-    alloc.apply.disabled = false;
-    const top = [...r.plan].sort((a, b) => Math.abs(b.total) - Math.abs(a.total)).slice(0, 5);
-    const months = periodIdx().length;
-    alloc.preview.innerHTML = `<div class="alloc-sum"><b class="${toneCls(r.applied)}">${dint(r.applied)}</b> units over <b>${nf0.format(r.plan.length)}</b> ${r.plan.length === 1 ? 'model' : 'models'} × <b>${months}</b> ${months === 1 ? 'month' : 'months'}</div>`
-      + (Math.round(r.applied) !== r.target ? `<div class="alloc-warn">Qty cannot drop below 0, so ${dint(r.applied)} of the ${dint(r.target)} target can be applied. Choose more models or a smaller cut.</div>` : '')
-      + `<table class="tbl compact"><thead><tr><th>Largest shares</th><th class="num">Period</th>${periodIdx().slice(0, 3).map(i => `<th class="num">${data.months[i].name}</th>`).join('')}</tr></thead><tbody>`
-      + top.map(x => `<tr><td class="strong">${esc(x.p.k)}</td><td class="num v-blue">${dint(x.total)}</td>${periodIdx().slice(0, 3).map(i => `<td class="num">${dint(x.arr[i])}</td>`).join('')}</tr>`).join('')
-      + `</tbody></table>`;
-  }
-  if (alloc.dlg) {
-  $('btnAllocate').addEventListener('click', () => {
-    if (invalidInputs().length) { invalidInputs()[0].focus(); return; }
-    renderAllocMonths();
-    alloc.scope.querySelector('option[value="filtered"]').textContent = `Models shown by the current filter (${nf0.format(items.filter(p => matches(p)).length)})`;
-    renderAllocPreview();
-    alloc.dlg.showModal(); alloc.target.focus(); alloc.target.select();
-  });
-  alloc.dlg.addEventListener('input', renderAllocPreview);
-  alloc.dlg.addEventListener('change', renderAllocPreview);
-  $('allocCancel').addEventListener('click', () => alloc.dlg.close());
-  $('allocForm').addEventListener('submit', e => {
-    e.preventDefault();
-    const r = allocPlan();
-    if (r.error) { alloc.error.textContent = r.error; alloc.error.classList.remove('hidden'); return; }
-    r.plan.forEach(x => setMonths(x.p, x.arr));
-    alloc.dlg.close();
-    rows.forEach(renderRow); changed(false);
-    if (recOn()) $('recBody').querySelectorAll('tr[data-key]').forEach(tr => { renderRankRow(tr); ownDelta(tr.dataset.key, 0); });
-    $('qtyTotalPill').scrollIntoView({ block: 'nearest' });
-  });
-  }
 
   // ---------- Generate ----------
   const dlg = $('genDialog');

@@ -11,6 +11,14 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);artifacts/**;node_modules/**</DefaultItemExcludes>
   </PropertyGroup>
 
+  <!-- Lucide icon library (Assets/lucide), rendered by Services/Icons.cs -->
+  <ItemGroup>
+    <Content Remove="Assets\**" />
+    <None Remove="Assets\**" />
+    <EmbeddedResource Include="Assets\lucide\icon-nodes.json" LogicalName="lucide.icon-nodes.json" />
+    <None Include="Assets\lucide\LICENSE;Assets\lucide\README.md" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="ClosedXML" Version="0.105.0" />
     <PackageReference Include="ExcelDataReader" Version="3.9.0" />

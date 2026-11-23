@@ -20,8 +20,8 @@
 }
 
 @section PageActions {
-    <button class="btn btn-outline" type="button" id="btnResetAll">@Icons.Get("reset", 16) Reset all</button>
-    <button class="btn btn-primary" type="button" id="btnGenerate" aria-describedby="needModel" disabled>@Icons.Get("compare", 16) Save & compare</button>
+    <button class="btn btn-outline" type="button" id="btnResetAll">@Icons.Get("rotate-ccw", 16) Reset all</button>
+    <button class="btn btn-primary" type="button" id="btnGenerate" aria-describedby="needModel" disabled>@Icons.Get("save", 16) Save & compare</button>
 }
 
 @{
@@ -73,12 +73,12 @@
         <div class="kpi-foot"><span class="delta tone-flat" id="kpiSalesDelta"></span><span id="kpiSalesCap">Million IDR</span></div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-head"><span class="kpi-label">OP %</span><span class="kpi-icon">@Icons.Get("chart", 15)</span></div>
+        <div class="kpi-head"><span class="kpi-label">OP %</span><span class="kpi-icon">@Icons.Get("percent", 15)</span></div>
         <div class="kpi-value" id="sumOpPct">–</div>
         <div class="kpi-foot"><span class="delta tone-flat" id="kpiMarginDelta"></span><span id="kpiMarginCap">OP ÷ sales amount</span></div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-head"><span class="kpi-label">Models changed</span><span class="kpi-icon">@Icons.Get("box", 15)</span></div>
+        <div class="kpi-head"><span class="kpi-label">Models changed</span><span class="kpi-icon">@Icons.Get("package-check", 15)</span></div>
         <div class="kpi-value" id="kpiChanged">0</div>
         <div class="kpi-foot"><span id="kpiChangedCap">of @d.Products.Count models/sets</span></div>
     </div>
@@ -88,7 +88,7 @@
     <aside class="editor-side" aria-label="Period and results">
         <section class="card" id="periodSection">
             <div class="card-head">
-                <div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("calendar-range", 16)</span>Period & exchange rate</h2><p id="periodSub">Changes apply within this period.</p></div>
+                <div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("calendar-range", 16)</span>Period & exchange rate</h2><p id="periodSub" class="hidden"></p></div>
                 <span class="pill pill-gray" id="periodCount">12 months</span>
                 <button class="icon-btn card-collapse" type="button" id="togglePeriod" aria-expanded="true" aria-controls="periodBody" aria-label="Minimize Period & exchange rate" title="Minimize">@Icons.Get("chevron-down", 16)</button>
             </div>
@@ -107,7 +107,7 @@
                 </div>
                 <label class="field">Exchange rate (IDR / USD)
                     <input class="input num" id="fxGlobal" type="number" min="1" step="1" placeholder="Use base rate" inputmode="numeric" aria-label="Exchange rate, IDR per USD" aria-describedby="fxHint inputMessage" />
-                    <span class="field-hint" id="fxHint">Empty = the base exchange rate of each month (cell G4 of each MP Maps sheet).</span>
+                    <span class="field-hint" id="fxHint">Empty = the base exchange rate of each month.</span>
                 </label>
                 <details class="disclosure" id="monthDetails">
                     <summary>Different exchange rate per month <span class="disclosure-meta" id="customFxCount"></span></summary>
@@ -136,9 +136,9 @@
                     <div class="kv"><span>Base sales amount</span><b id="sumSalesB">–</b></div>
                     <div class="kv"><span>Marginal profit</span><b id="sumMp">–</b></div>
                 </div>
-                <div class="ready-note">@Icons.Get("check", 14)<span id="needModel" aria-live="polite">Change the sales qty or sales price of a model to save.</span></div>
+                <div class="ready-note hidden" id="readyNote">@Icons.Get("circle-alert", 14)<span id="needModel" aria-live="polite"></span></div>
                 <div class="draft-status hidden" id="draftStatus" role="status"></div>
-                <button class="btn btn-outline btn-block hidden" type="button" id="retryPreview">@Icons.Get("reset", 16) Try calculating again</button>
+                <button class="btn btn-outline btn-block hidden" type="button" id="retryPreview">@Icons.Get("rotate-ccw", 16) Try calculating again</button>
             </div>
         </section>
 
@@ -146,18 +146,15 @@
 
     <section class="card product-card" id="productSection">
         <div class="card-head">
-            <div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("boxes", 16)</span>Sales qty & sales price</h2><p>Enter a monthly qty change or a sales price change in percent. Negative values reduce, positive values increase.</p></div>
+            <div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("boxes", 16)</span>Sales qty & sales price</h2></div>
             <div class="actions">
-                <span class="pill pill-gray" id="qtyTotalPill" title="Total qty change in the period">Δ qty 0 units</span>
-                <span class="pill pill-info dot" id="changedPill">0 models changed</span>
-                <button class="btn btn-outline btn-sm" type="button" id="btnAllocate">@Icons.Get("target", 14) Allocate target</button>
-                <button class="btn btn-outline btn-sm" type="button" id="resetProducts">@Icons.Get("reset", 14) Reset</button>
+                <button class="btn btn-outline btn-sm" type="button" id="resetProducts">@Icons.Get("rotate-ccw", 14) Reset</button>
             </div>
         </div>
         <div class="mode-bar">
             <span class="control-label">Method</span>
             <div class="view-toggle" role="group" aria-label="Simulation method">
-                <button type="button" data-sim="manual" aria-pressed="true">@Icons.Get("sliders", 14) Manual</button>
+                <button type="button" data-sim="manual" aria-pressed="true">@Icons.Get("sliders-horizontal", 14) Manual</button>
                 <button type="button" data-sim="rekomendasi" aria-pressed="false">@Icons.Get("target", 14) Recommendation</button>
             </div>
             <span class="spacer"></span>
@@ -166,7 +163,6 @@
                 <button type="button" data-mode="gabung" aria-pressed="true">@Icons.Get("merge", 14) Combined CU+CS</button>
                 <button type="button" data-mode="pisah" aria-pressed="false">@Icons.Get("split", 14) Per unit</button>
             </div>
-            <span class="hint" id="simModeHint">Enter qty and price per model freely.</span>
         </div>
         <div class="rec-panel hidden" id="recPanel">
             <div class="rec-intro">
@@ -251,57 +247,6 @@
     </section>
 </div>
 
-<dialog class="modal modal-wide" id="allocDialog" aria-labelledby="allocTitle" aria-describedby="allocDescription">
-    <form method="dialog" id="allocForm">
-        <div class="modal-head">
-            <h3 id="allocTitle">Allocate a volume target</h3>
-            <p id="allocDescription">Spread a total qty change over models and months. The result is filled in per month and stays editable.</p>
-        </div>
-        <div class="modal-body">
-            <div class="form-grid">
-                <label class="field">Total Δ qty for the period <span class="field-hint">Units, e.g. 10000 or -5000</span>
-                    <input class="input num" id="allocTarget" type="number" step="1" value="10000" inputmode="numeric" required />
-                </label>
-                <label class="field">Models
-                    <select class="input" id="allocScope">
-                        <option value="filtered">Models shown by the current filter</option>
-                        <option value="top">Top N by base qty (within the filter)</option>
-                        <option value="changed">Only models already changed</option>
-                    </select>
-                </label>
-                <label class="field hidden">Number of models
-                    <input class="input num" id="allocTopN" type="number" min="1" step="1" value="10" />
-                </label>
-                <label class="field">Split between models
-                    <select class="input" id="allocBasis">
-                        <option value="qty">Proportional to base qty</option>
-                        <option value="sales">Proportional to base sales</option>
-                        <option value="equal">Equal per model</option>
-                    </select>
-                </label>
-                <label class="field">Monthly pattern
-                    <select class="input" id="allocPattern">
-                        <option value="season">Follow the base seasonality</option>
-                        <option value="flat">Flat (same every month)</option>
-                        <option value="custom">Custom % per month</option>
-                    </select>
-                </label>
-            </div>
-            <div class="alloc-custom hidden">
-                <span class="control-label">Share per month (normalised automatically)</span>
-                <div class="alloc-months" id="allocMonths"></div>
-            </div>
-            <div class="alloc-preview" id="allocPreview" aria-live="polite"></div>
-            <p class="small muted">Qty changes of the chosen models are replaced; their price changes are kept. In the combined view one set = one AC unit (CU + CS).</p>
-            <div class="alert alert-err hidden" id="allocError" role="alert"></div>
-        </div>
-        <div class="modal-foot">
-            <button class="btn btn-outline" type="button" id="allocCancel">Cancel</button>
-            <button class="btn btn-primary" type="submit" id="allocApply">@Icons.Get("check", 16) Apply allocation</button>
-        </div>
-    </form>
-</dialog>
-
 <dialog class="modal" id="genDialog" aria-labelledby="genTitle" aria-describedby="genDescription">
     <form method="dialog" id="genForm">
         <div class="modal-head">
@@ -324,6 +269,8 @@
     </form>
 </dialog>
 
+<template id="iconCalendar">@Icons.Get("calendar", 14)</template>
+<template id="iconReset">@Icons.Get("rotate-ccw", 14)</template>
 <script id="editorData" type="application/json">@Html.Raw(JsonSerializer.Serialize(payload, SimulationService.Json).Replace("</", "<\\/"))</script>
 
 @section Scripts {

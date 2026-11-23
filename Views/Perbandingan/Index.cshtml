@@ -70,7 +70,7 @@
             }
             </select>
         </label>
-        <a class="btn btn-outline" href="~/simulasi?dari=@run.Id">@Icons.Get("edit", 15) Edit again</a>
+        <a class="btn btn-outline" href="~/simulasi?dari=@run.Id">@Icons.Get("pencil", 15) Edit again</a>
         <a class="btn btn-outline" href="~/perbandingan/@run.Id/unduh" title="MP Maps-structured Excel file with the simulated data">@Icons.Get("download", 15) Download Excel</a>
         <form class="inline" method="post" action="~/data/dari-simulasi"
               data-confirm="Make &quot;@run.Name&quot; the active base data? Next simulations will be compared against this result. The previous base data is kept."
@@ -87,10 +87,10 @@
 @if (Model.Logs.Count == 0)
 {
     <div class="card empty">
-        @Icons.Get("compare", 34)
+        @Icons.Get("columns-2", 34)
         <h2>No comparisons yet</h2>
         <p>Save a simulation to compare its profit result.</p>
-        <a class="btn btn-primary" href="~/simulasi">@Icons.Get("sliders", 16) Create simulation</a>
+        <a class="btn btn-primary" href="~/simulasi">@Icons.Get("sliders-horizontal", 16) Create simulation</a>
     </div>
 }
 else
@@ -109,10 +109,12 @@ else
     var chips = new List<(string Icon, string Text, string Title, string Cls)>
     {
         ("calendar", $"{Fmt.Period(p.MonthStart, p.MonthEnd)} · {months} {(months == 1 ? "month" : "months")}", "Simulation period", ""),
-        ("coins", fxLabel + (fxCustom > 0 ? $" · {fxCustom} custom" : ""), fxCustom > 0 ? $"{fxCustom} months use their own exchange rate" : "Exchange rate (IDR / USD) used by this simulation", ""),
+        ("coins", fxLabel + (fxCustom > 0 ? $" · {fxCustom} custom" : ""), fxCustom > 0 ? $"{fxCustom} months use their own exchange rate" : "Exchange rate (IDR / USD) used by this simulation", "info"),
     };
-    if (run.Dataset is { IsActive: false }) chips.Add(("alert", "Base data replaced", "The base data of this log is no longer the active base data", "warn"));
+    if (run.Dataset is { IsActive: false }) chips.Add(("triangle-alert", "Base data replaced", "The base data of this log is no longer the active base data", "warn"));
     ViewData["TopbarChips"] = chips;
+    // On narrower screens the chips are hidden and the same facts lead the subtitle instead.
+    ViewData["SubtitleExtra"] = $"{Fmt.Period(p.MonthStart, p.MonthEnd)} · {fxLabel}";
 
     <section class="kpi-grid" aria-label="Comparison results">
         <div class="kpi-card">
@@ -121,7 +123,7 @@ else
             <div class="kpi-foot"><span class="delta @Fmt.Tone(dOp)">@(dOp > 0.05 ? "↑ " : dOp < -0.05 ? "↓ " : "")@Fmt.Delta(dOp)</span><span>Million IDR · OP % @Fmt.Pct(r.Sim.OpPct)</span></div>
         </div>
         <div class="kpi-card">
-            <div class="kpi-head"><span class="kpi-label">OP change</span><span class="kpi-icon">@Icons.Get("chart", 15)</span></div>
+            <div class="kpi-head"><span class="kpi-label">OP change</span><span class="kpi-icon">@Icons.Get("chart-no-axes-column", 15)</span></div>
             <div class="kpi-value @Fmt.Tone(dOp)">@Fmt.Delta(dOp)</div>
             <div class="kpi-foot">
                 @if (Math.Abs(r.Base.Op) > 0.05) { <span class="delta @Fmt.Tone(dOp)">@Fmt.DeltaPct(dOp / Math.Abs(r.Base.Op), 1)</span> }
@@ -461,7 +463,7 @@ else
             <span><b data-count-for="cmpTable" aria-live="polite">@(mode == "pisah" ? split.Count : combined.Count)</b> <span data-view-label>@(mode == "pisah" ? "models" : "sets / models")</span> shown · totals include models hidden by the filter</span>
             <span class="changed-legend">Simulated model</span>
             <details class="column-menu" data-columns-for="cmpTable">
-                <summary class="btn btn-outline btn-sm">@Icons.Get("columns", 14) Columns <span class="disclosure-meta" data-columns-count></span></summary>
+                <summary class="btn btn-outline btn-sm">@Icons.Get("columns-3", 14) Columns <span class="disclosure-meta" data-columns-count></span></summary>
                 <div class="column-menu-panel">
                     <label class="check strong"><input type="checkbox" data-col-all /> Full data (all columns)</label>
                     <hr />
@@ -547,7 +549,7 @@ else
             <div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("history", 16)</span>Simulation history</h2><p id="logSelectionStatus" aria-live="polite">Choose 2–6 simulations to compare.</p></div>
             <div class="actions">
                 <button class="btn btn-outline btn-sm" type="button" id="clearLogSelection" disabled>Clear selection</button>
-                <button class="btn btn-primary btn-sm" type="button" id="btnCompareLogs" aria-describedby="logSelectionStatus" disabled>@Icons.Get("compare", 14) <span data-compare-label>Compare selected</span></button>
+                <button class="btn btn-primary btn-sm" type="button" id="btnCompareLogs" aria-describedby="logSelectionStatus" disabled>@Icons.Get("git-compare-arrows", 14) <span data-compare-label>Compare selected</span></button>
             </div>
         </div>
         <div class="toolbar" data-filter-for="logTable">
@@ -584,7 +586,7 @@ else
                             {
                                 <form class="inline" method="post" action="~/perbandingan/@l.Id/hapus" data-confirm="Delete log &quot;@l.Name&quot;? A deleted log cannot be restored.">
                                     @Html.AntiForgeryToken()
-                                    <button class="btn btn-ghost btn-sm btn-icon" type="submit" title="Delete log" aria-label="Delete @l.Name">@Icons.Get("trash", 15)</button>
+                                    <button class="btn btn-ghost btn-sm btn-icon" type="submit" title="Delete log" aria-label="Delete @l.Name">@Icons.Get("trash-2", 15)</button>
                                 </form>
                             }
                         </td>

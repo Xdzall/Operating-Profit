@@ -7,6 +7,15 @@
   const sidebar = document.getElementById('sidebar');
   const main = document.querySelector('.main');
   const mobile = () => window.matchMedia('(max-width: 1023px)').matches;
+
+  // Top bar turns into frosted glass once the page is scrolled.
+  const glassBar = document.querySelector('.topbar');
+  if (glassBar) {
+    let ticking = false;
+    const syncTopbar = () => { glassBar.classList.toggle('scrolled', window.scrollY > 4); ticking = false; };
+    window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(syncTopbar); } }, { passive: true });
+    syncTopbar();
+  }
   const syncSidebar = () => {
     if (!shell || !sidebar) return;
     const opened = mobile() ? shell.classList.contains('open') : true;

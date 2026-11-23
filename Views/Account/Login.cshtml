@@ -10,7 +10,7 @@
     <input type="hidden" name="ReturnUrl" value="@Model.ReturnUrl" />
     @if (Model.Error is not null)
     {
-        <div class="alert alert-err" role="alert">@Icons.Get("alert", 16)<span>@Model.Error</span></div>
+        <div class="alert alert-err" role="alert">@Icons.Get("triangle-alert", 16)<span>@Model.Error</span></div>
     }
     <label class="field">Username
         <input class="input" name="UserName" value="@Model.UserName" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />

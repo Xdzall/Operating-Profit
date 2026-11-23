@@ -21,12 +21,12 @@
     var fySales = months.Sum(m => m.TotalSales);
     <section class="kpi-grid" aria-label="Active data summary">
         <div class="kpi-card">
-            <div class="kpi-head"><span class="kpi-label">Models</span><span class="kpi-icon">@Icons.Get("box", 15)</span></div>
+            <div class="kpi-head"><span class="kpi-label">Models</span><span class="kpi-icon">@Icons.Get("boxes", 15)</span></div>
             <div class="kpi-value">@Fmt.Int(a.ModelCount)</div>
             <div class="kpi-foot"><span>@Fmt.Int(a.RowCount) model × month rows</span></div>
         </div>
         <div class="kpi-card">
-            <div class="kpi-head"><span class="kpi-label">FY qty</span><span class="kpi-icon">@Icons.Get("chart", 15)</span></div>
+            <div class="kpi-head"><span class="kpi-label">FY qty</span><span class="kpi-icon">@Icons.Get("package", 15)</span></div>
             <div class="kpi-value">@Fmt.Int(months.Sum(m => m.TotalQty))</div>
             <div class="kpi-foot"><span>CU + CS units · Apr–Mar</span></div>
         </div>
@@ -50,7 +50,7 @@
         <form class="card-body" method="post" action="~/data/upload" enctype="multipart/form-data" id="uploadForm">
             @Html.AntiForgeryToken()
             <label class="drop" id="drop">
-                <span class="drop-icon">@Icons.Get("sheet", 22)</span>
+                <span class="drop-icon">@Icons.Get("file-spreadsheet", 22)</span>
                 <b>Choose or drop 1–2 Excel files here</b>
                 <small id="fileHint">1 file with CU + CS, or 2 files (CU line and CS line) · .xlsx / .xlsm / .xls · max. 60 MB per file</small>
                 <input type="file" name="files" id="file" accept=".xlsx,.xlsm,.xls" multiple aria-label="Choose 1 or 2 base data Excel files" aria-describedby="fileHint fileName fileError" required />
@@ -128,7 +128,7 @@
                     </tfoot>
                 </table>
             </div>
-            <div class="card-foot"><span>The active data is used for the next simulations.</span><a class="btn btn-outline btn-sm" href="~/simulasi">@Icons.Get("sliders", 14) Open simulation</a></div>
+            <div class="card-foot"><span>The active data is used for the next simulations.</span><a class="btn btn-outline btn-sm" href="~/simulasi">@Icons.Get("sliders-horizontal", 14) Open simulation</a></div>
         }
     </section>
 </div>
@@ -159,7 +159,7 @@
             @foreach (var i in focus.Issues.OrderBy(i => i.Severity == "Error" ? 0 : i.Severity == "Warning" ? 1 : 2).ThenBy(i => i.MonthNo))
             {
                 var cls = i.Severity == "Error" ? "alert-err" : i.Severity == "Warning" ? "alert-warn" : "alert-info";
-                <div class="alert @cls">@Icons.Get(i.Severity == "Info" ? "info" : "alert", 16)<span>@i.Message</span></div>
+                <div class="alert @cls">@Icons.Get(i.Severity == "Info" ? "info" : "triangle-alert", 16)<span>@i.Message</span></div>
             }
         </div>
     </section>
@@ -218,7 +218,7 @@
                         {
                             <form class="inline" method="post" action="~/data/@ds.Id/hapus" data-confirm="Delete data &quot;@ds.Name&quot;? This cannot be undone.">
                                 @Html.AntiForgeryToken()
-                                <button class="btn btn-ghost btn-sm btn-icon" type="submit" title="Delete" aria-label="Delete @ds.Name">@Icons.Get("trash", 15)</button>
+                                <button class="btn btn-ghost btn-sm btn-icon" type="submit" title="Delete" aria-label="Delete @ds.Name">@Icons.Get("trash-2", 15)</button>
                             </form>
                         }
                     </td>

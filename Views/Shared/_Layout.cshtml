@@ -24,19 +24,21 @@
     <title>@ViewData["Title"] · Operating Profit</title>
     <link rel="preload" href="~/lib/inter/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="~/css/app.css" asp-append-version="true" />
-    <link rel="icon" href="~/favicon.ico" />
+    <link rel="icon" href="~/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/png" href="~/img/logo.png" asp-append-version="true" />
+    <link rel="apple-touch-icon" href="~/img/apple-touch-icon.png" asp-append-version="true" />
 </head>
 <body>
 <a class="skip-link" href="#mainContent">Skip to main content</a>
 <div class="shell" id="shell">
     <aside class="sidebar" id="sidebar" aria-label="App navigation">
         <div class="brand">
-            <span class="brand-mark" aria-hidden="true">OP</span>
+            <img class="brand-logo" src="~/img/logo.png" asp-append-version="true" width="36" height="36" alt="Operating Profit Simulation logo" />
             <div class="brand-text">
                 <div class="brand-name">Operating Profit</div>
-                <div class="brand-sub">Panasonic · FY2026</div>
+                <div class="brand-sub">Simulation · Panasonic</div>
             </div>
-            <button class="icon-btn side-collapse" id="collapseSidebar" type="button" aria-label="Collapse sidebar" aria-controls="sidebar" aria-expanded="true" title="Collapse sidebar">@Icons.Get("panel", 16)</button>
+            <button class="icon-btn side-collapse" id="collapseSidebar" type="button" aria-label="Collapse sidebar" aria-controls="sidebar" aria-expanded="true" title="Collapse sidebar">@Icons.Get("panel-left", 16)</button>
             <button class="icon-btn drawer-close" id="closeSidebar" type="button" aria-label="Close menu">@Icons.Get("x")</button>
         </div>
 
@@ -101,15 +103,15 @@
                 <summary aria-label="Account menu for @shortUser">
                     <span class="avatar">@(initials.Length > 0 ? initials : "U")</span>
                     <span class="side-user-text"><b>@shortUser</b><small>@User.RoleName() · @User.LoginName()</small></span>
-                    @Icons.Get("more", 16, "more")
+                    @Icons.Get("ellipsis", 16, "more")
                 </summary>
                 <div class="user-dropdown">
                     <div class="user-dropdown-head"><b>@shortUser</b><span class="pill @(isAdmin ? "pill-info" : "pill-gray")">@User.RoleName()</span></div>
-                    <a href="~/akun/password">@Icons.Get("key", 15) Change password</a>
+                    <a href="~/akun/password">@Icons.Get("key-round", 15) Change password</a>
                     @if (isAdmin) { <a href="~/pengguna">@Icons.Get("users", 15) Manage users</a> }
                     <form method="post" action="~/keluar">
                         @Html.AntiForgeryToken()
-                        <button type="submit">@Icons.Get("logout", 15) Sign out</button>
+                        <button type="submit">@Icons.Get("log-out", 15) Sign out</button>
                     </form>
                 </div>
             </details>
@@ -124,15 +126,19 @@
                 @if (ViewData["PageIcon"] is string pageIcon) { <span class="topbar-icon" aria-hidden="true">@Icons.Get(pageIcon, 18)</span> }
                 <div class="topbar-text">
                     <h1 title="@ViewData["Title"]">@ViewData["Title"]</h1>
-                    @if (ViewData["Subtitle"] is string subtitle && !string.IsNullOrWhiteSpace(subtitle)) { <p title="@subtitle">@subtitle</p> }
+                    @if (ViewData["Subtitle"] is string subtitle && !string.IsNullOrWhiteSpace(subtitle))
+                    {
+                        var subExtra = ViewData["SubtitleExtra"] as string;
+                        <p title="@subtitle@(subExtra is null ? "" : " · " + subExtra)">@if (subExtra is not null) { <span class="sub-extra">@subExtra · </span> }@subtitle</p>
+                    }
                     else { <p>Operating Profit · @crumb</p> }
                 </div>
             </div>
-            @if (ViewData["TopbarFx"] is string topFx) { <span class="topbar-chip" title="Average base exchange rate (IDR / USD) of the active data">@Icons.Get("coins", 15) @topFx</span> }
+            @if (ViewData["TopbarFx"] is string topFx) { <span class="topbar-chip chip-info" title="Average base exchange rate (IDR / USD) of the active data">@Icons.Get("coins", 15) @topFx</span> }
             @if (ViewData["TopbarChips"] is List<(string Icon, string Text, string Title, string Cls)> topChips)
             {
                 <div class="topbar-chips">
-                    @foreach (var c in topChips) { <span class="topbar-chip @(c.Cls == "warn" ? "chip-warn" : "")" title="@c.Title">@Icons.Get(c.Icon, 15) @c.Text</span> }
+                    @foreach (var c in topChips) { <span class="topbar-chip @(string.IsNullOrEmpty(c.Cls) ? "" : "chip-" + c.Cls)" title="@c.Title">@Icons.Get(c.Icon, 15) @c.Text</span> }
                 </div>
             }
             @if (IsSectionDefined("PageActions"))
@@ -148,7 +154,7 @@
             }
             @if (error is not null)
             {
-                <div class="alert alert-err" role="alert">@Icons.Get("alert", 16) <span>@error</span></div>
+                <div class="alert alert-err" role="alert">@Icons.Get("triangle-alert", 16) <span>@error</span></div>
             }
             @RenderBody()
         </main>

@@ -30,7 +30,7 @@
         <div class="kpi-foot"><span>can sign in right now</span></div>
     </div>
     <div class="kpi-card">
-        <div class="kpi-head"><span class="kpi-label">Temporary password</span><span class="kpi-icon">@Icons.Get("key", 15)</span></div>
+        <div class="kpi-head"><span class="kpi-label">Temporary password</span><span class="kpi-icon">@Icons.Get("key-round", 15)</span></div>
         <div class="kpi-value">@tempUsers</div>
         <div class="kpi-foot"><span>must change at first sign-in</span></div>
     </div>
@@ -151,7 +151,7 @@
                             {
                                 <form class="inline" method="post" action="~/pengguna/@u.Id/reset" data-confirm="Reset the password of &quot;@u.UserName&quot;? The old password stops working and active sessions are signed out." data-confirm-title="Reset password" data-confirm-yes="Reset">
                                     @Html.AntiForgeryToken()
-                                    <button class="btn btn-outline btn-sm" type="submit">@Icons.Get("key", 14) Reset password</button>
+                                    <button class="btn btn-outline btn-sm" type="submit">@Icons.Get("key-round", 14) Reset password</button>
                                 </form>
                                 <form class="inline" method="post" action="~/pengguna/@u.Id/status" data-confirm="@(u.IsActive ? $"Deactivate {u.UserName}? This user can no longer sign in and active sessions will end." : $"Activate {u.UserName} again?")" data-confirm-title="@(u.IsActive ? "Deactivate account" : "Activate account")" data-confirm-yes="@(u.IsActive ? "Deactivate" : "Activate")">
                                     @Html.AntiForgeryToken()
@@ -160,12 +160,12 @@
                                 </form>
                                 <form class="inline" method="post" action="~/pengguna/@u.Id/hapus" data-confirm="Delete the account &quot;@u.UserName&quot;? This cannot be undone.">
                                     @Html.AntiForgeryToken()
-                                    <button class="btn btn-ghost btn-sm btn-icon" type="submit" title="Delete account" aria-label="Delete @u.UserName">@Icons.Get("trash", 15)</button>
+                                    <button class="btn btn-ghost btn-sm btn-icon" type="submit" title="Delete account" aria-label="Delete @u.UserName">@Icons.Get("trash-2", 15)</button>
                                 </form>
                             }
                             else
                             {
-                                <a class="btn btn-outline btn-sm" href="~/akun/password">@Icons.Get("key", 14) Change password</a>
+                                <a class="btn btn-outline btn-sm" href="~/akun/password">@Icons.Get("key-round", 14) Change password</a>
                             }
                         </td>
                     </tr>
