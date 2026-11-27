@@ -1,41 +1,56 @@
-// Simulation editor: input state, product table (combined CU+CS sets / per unit), server recalculation (debounced),
-// KPI cards + profit bridge, and automatic recommendation (one test scenario applied to every product).
+// Simulation editor: input state, model grid (combined CU+CS sets / per unit), facet filters, period and exchange rate
+// menus, per-month qty popover, server recalculation (debounced) shown in the profit line, and the ranked mode
+// (one test scenario applied to every model).
 (function () {
   const data = JSON.parse(document.getElementById('editorData').textContent);
   const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
   const $ = id => document.getElementById(id);
   // Lucide icons rendered by the server (Services/Icons.cs) for rows built here.
   const ICON = { calendar: $('iconCalendar')?.innerHTML.trim() || '', reset: $('iconReset')?.innerHTML.trim() || '' };
-  const previewStatus = message => {
-    if ($('previewStatus')) $('previewStatus').textContent = message;
-    $('summary')?.classList.toggle('preview-error', message.startsWith('Failed'));
-    if ($('compactStatus')) $('compactStatus').textContent = message;
-  };
   const nf0 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
   const nf1 = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const nf2 = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const mn = v => (Math.abs(v) < 0.05 ? '0,0' : nf1.format(v));
-  const dmn = v => (Math.abs(v) < 0.05 ? '0,0' : (v > 0 ? '+' : '') + nf1.format(v));
-  const dint = v => (Math.abs(v) < 0.5 ? '0' : (v > 0 ? '+' : '') + nf0.format(v));
+  const MINUS = '−';
+  const neg = s => s.replace(/^-/, MINUS);
+  const mn = v => (Math.abs(v) < 0.05 ? '0,0' : neg(nf1.format(v)));
+  const dmn = v => (Math.abs(v) < 0.05 ? '0,0' : (v > 0 ? '+' : '') + neg(nf1.format(v)));
+  const dint = v => (Math.abs(v) < 0.5 ? '0' : (v > 0 ? '+' : '') + neg(nf0.format(v)));
   const toneCls = v => (Math.abs(v) < 0.05 ? 'tone-flat' : v > 0 ? 'tone-up' : 'tone-down');
   const tone = (el, v) => { el.classList.remove('tone-up', 'tone-down', 'tone-flat'); el.classList.add(toneCls(v)); };
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Grid inputs are text fields so they can show a sign ("+120", "+2,0"). Qty: dots are thousands separators.
+  // Percent: a comma is the decimal mark (a dot also works when there is no comma).
+  const readNum = (input, kind) => {
+    if (input.type === 'number') return input.value === '' ? NaN : input.valueAsNumber;
+    let t = input.value.trim().replace(/\s/g, '').replace(/[−–]/g, '-').replace(/^\+/, '');
+    if (t === '') return NaN;
+    if (kind === 'q') t = t.replace(/\./g, '');
+    else if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+    return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN;
+  };
+  const isBlank = input => /^[+\-−]?$/.test(input.value.trim());
+  const fmtQ = v => (v > 0 ? '+' : '') + neg(nf0.format(v));
+  const nfP = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 4 });
+  const fmtP = v => (v > 0 ? '+' : '') + neg(nfP.format(v));
+  const market = r => (r === 'Domestik' ? 'Domestic' : r === 'Ekspor' ? 'Export' : r || '–');
   const draftKey = 'op.draft.' + data.userId + '.' + data.datasetId;
   const SPLIT = 'pisah', COMBINED = 'gabung';
+  const K = k => String(k).toUpperCase();
 
-  // ---------- Katalog: set (mode gabung) dan unit (mode pisah) ----------
+  // ---------- Catalogue: sets (combined view) and units (per-unit view) ----------
   const sets = data.products.map(p => ({
     k: p.k, kind: p.t === 'Set' ? 'set' : 'model', tag: p.t === 'Set' ? 'SET' : 'MODEL', sub: p.m,
-    s: p.s, c: p.c, r: p.r, q: p.q, u: p.u, sa: p.sa, members: p.t === 'Set' ? (p.mem || []) : [],
-    units: p.t === 'Set' ? (p.m || '').split(' + ').join(' ') : 'Lain'
+    s: p.s, c: p.c, r: p.r, q: p.q, u: p.u, sa: p.sa, members: p.t === 'Set' ? (p.mem || []) : []
   }));
   const units = data.models.map(m => ({
     k: m.k, kind: m.t === 'CU' ? 'cu' : m.t === 'CS' ? 'cs' : 'model', tag: m.t === 'Lain' ? 'MODEL' : m.t,
-    sub: m.set ? 'Set ' + m.set : 'Single model', s: m.s, c: m.c, r: m.r, q: m.q, u: m.q, sa: m.sa, set: m.set || '', members: [], units: m.t
+    sub: m.set ? 'Set ' + m.set : 'Single model', s: m.s, c: m.c, r: m.r, q: m.q, u: m.q, sa: m.sa, set: m.set || '', members: []
   }));
-  const unitByCode = new Map(units.map(u => [u.k.toUpperCase(), u]));
+  const unitByCode = new Map(units.map(u => [K(u.k), u]));
   const setItems = sets.filter(s => s.kind === 'set');
-  const validKeys = new Set([...sets.map(s => s.k.toUpperCase()), ...units.map(u => u.k.toUpperCase())]);
+  const validKeys = new Set([...sets.map(s => K(s.k)), ...units.map(u => K(u.k))]);
+  const TAG_LABEL = { SET: 'Set (CU + CS)', CU: 'Outdoor unit CU', CS: 'Indoor unit CS', MODEL: 'Single model' };
+  const subOf = p => (p.kind === 'set' ? 'CU + CS' : p.kind === 'cu' ? 'CU' : p.kind === 'cs' ? 'CS' : 'Single');
 
   // ---------- State ----------
   const blank = () => ({ monthStart: 1, monthEnd: 12, fxGlobal: null, fxMonth: Array(12).fill(null), products: {}, mode: COMBINED, sim: 'manual' });
@@ -69,11 +84,11 @@
   const hasAny = v => !!v && (!!v.dPrice || (hasMonths(v) ? v.dQtyM.some(x => x) : !!v.dQty));
 
   // Product keys are matched case-insensitively; keys missing from this base data are dropped.
-  const canonical = new Map([...sets, ...units].map(i => [i.k.toUpperCase(), i.k]));
+  const canonical = new Map([...sets, ...units].map(i => [K(i.k), i.k]));
   Object.values(state.products).forEach(v => { if (v && v.dQtyM !== undefined && !(hasMonths(v) && v.dQtyM.every(Number.isFinite))) delete v.dQtyM; });
   state.products = Object.fromEntries(Object.entries(state.products)
-    .filter(([k, v]) => validKeys.has(k.toUpperCase()) && v && Number.isFinite(v.dQty) && Number.isFinite(v.dPrice) && v.dPrice > -1 && hasAny(v))
-    .map(([k, v]) => [canonical.get(k.toUpperCase()), v]));
+    .filter(([k, v]) => validKeys.has(K(k)) && v && Number.isFinite(v.dQty) && Number.isFinite(v.dPrice) && v.dPrice > -1 && hasAny(v))
+    .map(([k, v]) => [canonical.get(K(k)), v]));
 
   const get = k => state.products[k];
   const same = (a, b) => a && b && (a.dPrice || 0) === (b.dPrice || 0) && Array.from({ length: 12 }, (_, i) => qtyAt(a, i) === qtyAt(b, i)).every(Boolean);
@@ -81,13 +96,15 @@
     if (data.initial) return;
     // Saved silently; only a failure is shown, because unsaved work would be lost on leaving the page.
     try { localStorage.setItem(draftKey, JSON.stringify(state)); $('draftStatus').classList.add('hidden'); }
-    catch (e) { $('draftStatus').textContent = 'The draft could not be saved on this device. Save the simulation before leaving the page.'; $('draftStatus').classList.remove('hidden'); }
+    catch (e) { $('draftStatus').textContent = 'The draft could not be kept on this device. Save before leaving the page.'; $('draftStatus').classList.remove('hidden'); }
   };
   const changedCount = () => Object.values(state.products).filter(hasAny).length;
   const inPeriod = i => i + 1 >= state.monthStart && i + 1 <= state.monthEnd;
   const sumPeriod = arr => arr.reduce((a, v, i) => a + (inPeriod(i) ? v : 0), 0);
+  const fxTouched = () => !!state.fxGlobal || state.fxMonth.some(v => v > 0);
+  const periodTouched = () => state.monthStart !== 1 || state.monthEnd !== 12;
 
-  // Pindah mode: perubahan set dibagi ke CU & CS (pisah), atau digabung kembali bila CU & CS sama (gabung).
+  // Switching views: a set change is copied to CU & CS (per unit), or merged back when CU & CS are equal (per set).
   function toSplit() {
     setItems.forEach(s => {
       const c = get(s.k); if (!c) return;
@@ -106,98 +123,151 @@
   }
   const memberOverrides = item => item.members.filter(m => get(m));
 
-  // ---------- Periode & kurs ----------
-  const monthsEl = $('months');
-  monthsEl.innerHTML = data.months.map((m, i) => `
-    <div class="month" data-i="${i}">
-      <div class="month-name">${m.name}</div>
-      <div class="month-fx" id="fx-base-${i}">Base ${nf0.format(m.fx)}</div>
-      <input class="input" type="number" min="1" step="1" inputmode="numeric" data-fx="${i}" aria-label="Exchange rate ${m.name}, IDR per USD" aria-describedby="fx-base-${i}" />
-    </div>`).join('');
-
+  // ---------- Period menu ----------
+  const monthName = i => data.months[i - 1].name;
+  const periodText = () => state.monthStart === state.monthEnd ? monthName(state.monthStart) : monthName(state.monthStart) + ' – ' + monthName(state.monthEnd);
   function renderPeriod() {
     $('monthStart').value = state.monthStart;
     $('monthEnd').value = state.monthEnd;
-    $('fxGlobal').value = state.fxGlobal ?? '';
-    updatePeriodSub();
-    monthsEl.querySelectorAll('.month').forEach(el => {
-      const i = +el.dataset.i, on = inPeriod(i);
-      el.classList.toggle('on', on);
-      const input = el.querySelector('input');
-      input.disabled = !on;
-      input.value = state.fxMonth[i] ?? '';
-      input.classList.toggle('changed', !!state.fxMonth[i]);
-      input.placeholder = on ? nf0.format(state.fxGlobal || data.months[i].fx) : nf0.format(data.months[i].fx);
+    $('periodLabel').textContent = periodText();
+    $('plPeriod').textContent = periodText();
+    document.querySelectorAll('[data-period]').forEach(b => {
+      const [a, z] = b.dataset.period.split('-').map(Number);
+      const on = a === state.monthStart && z === state.monthEnd;
+      b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on));
     });
-    const period = state.monthStart === state.monthEnd ? data.months[state.monthStart - 1].name
-      : data.months[state.monthStart - 1].name + '–' + data.months[state.monthEnd - 1].name;
-    const count = state.monthEnd - state.monthStart + 1;
-    $('sumPeriod').textContent = period;
-    $('periodCount').textContent = count + (count === 1 ? ' month' : ' months');
-    renderCustomFxCount();
+    renderRate();
   }
-  function renderCustomFxCount() {
-    const n = state.fxMonth.filter((v, i) => v > 0 && inPeriod(i)).length;
-    if ($('customFxCount')) $('customFxCount').textContent = n + ' of ' + (state.monthEnd - state.monthStart + 1) + ' filled';
-  }
+  document.querySelectorAll('[data-period]').forEach(b => b.addEventListener('click', () => {
+    const [a, z] = b.dataset.period.split('-').map(Number);
+    state.monthStart = a; state.monthEnd = z; changed(true);
+  }));
   $('monthStart').addEventListener('change', e => { state.monthStart = +e.target.value; if (state.monthEnd < state.monthStart) state.monthEnd = state.monthStart; changed(true); });
   $('monthEnd').addEventListener('change', e => { state.monthEnd = +e.target.value; if (state.monthStart > state.monthEnd) state.monthStart = state.monthEnd; changed(true); });
-  $('fxGlobal').addEventListener('input', e => { if (!validateNumber(e.target, 'fx')) return; const v = parseFloat(e.target.value); state.fxGlobal = v > 0 ? v : null; renderPeriodLight(); changed(false); });
+
+  // ---------- Exchange rate menu ----------
+  const monthsEl = $('months');
+  monthsEl.innerHTML = data.months.map((m, i) => `
+    <label class="fx-cell" data-i="${i}"><span class="fx-name">${m.name}</span>
+      <input class="input num sm" type="number" min="1" step="1" inputmode="numeric" data-fx="${i}" placeholder="–" aria-label="Exchange rate ${m.name}, IDR per USD" aria-describedby="fx-base-${i}" />
+      <span class="fx-base" id="fx-base-${i}">base ${nf0.format(m.fx)}</span></label>`).join('');
+  const derivedFxMode = () => state.fxMonth.some(v => v > 0) ? 'month' : state.fxGlobal ? 'one' : 'base';
+  let fxUi = derivedFxMode();
+  function renderRate() {
+    document.querySelectorAll('input[name=fxMode]').forEach(r => { r.checked = r.value === fxUi; });
+    $('fxOneBox').hidden = fxUi !== 'one';
+    $('fxMonthBox').hidden = fxUi !== 'month';
+    const fx = $('fxGlobal');
+    if (document.activeElement !== fx && fx.getAttribute('aria-invalid') !== 'true') fx.value = state.fxGlobal ?? '';
+    monthsEl.querySelectorAll('.fx-cell').forEach(el => {
+      const i = +el.dataset.i, on = inPeriod(i);
+      el.classList.toggle('off', !on);
+      const input = el.querySelector('input');
+      input.disabled = !on;
+      if (document.activeElement !== input && input.getAttribute('aria-invalid') !== 'true') input.value = state.fxMonth[i] ?? '';
+      input.classList.toggle('changed', !!state.fxMonth[i]);
+    });
+    const n = state.fxMonth.filter((v, i) => v > 0 && inPeriod(i)).length;
+    $('rateLabel').textContent = n ? 'Per month, ' + n + ' set' : state.fxGlobal ? nf0.format(state.fxGlobal) + ' every month' : 'Base per month';
+    $('customFxCount').textContent = fxUi === 'month' ? n + ' of ' + (state.monthEnd - state.monthStart + 1) + ' months set' : '';
+    $('fxClear').disabled = !fxTouched() && !document.querySelector('#rateMenu input[aria-invalid="true"]');
+  }
+  document.querySelectorAll('input[name=fxMode]').forEach(r => r.addEventListener('change', () => {
+    fxUi = r.value;
+    clearInputErrors($('rateMenu'));
+    if (fxUi === 'base') { state.fxGlobal = null; state.fxMonth = Array(12).fill(null); }
+    if (fxUi === 'one') state.fxMonth = Array(12).fill(null);
+    if (fxUi === 'month') state.fxGlobal = null;
+    changed(false); renderRate();
+    if (fxUi === 'one') $('fxGlobal').focus();
+    if (fxUi === 'month') monthsEl.querySelector('input:not(:disabled)')?.focus();
+  }));
+  $('fxGlobal').addEventListener('input', e => { if (!validateNumber(e.target, 'fx')) return; const v = parseFloat(e.target.value); state.fxGlobal = v > 0 ? v : null; changed(false); renderRate(); });
   monthsEl.addEventListener('input', e => {
     const i = e.target.dataset.fx; if (i === undefined) return;
     if (!validateNumber(e.target, 'fx')) return;
     const v = parseFloat(e.target.value); state.fxMonth[+i] = v > 0 ? v : null;
-    e.target.classList.toggle('changed', !!state.fxMonth[+i]);
-    renderCustomFxCount();
-    changed(false);
+    changed(false); renderRate();
   });
-  function renderPeriodLight() {
-    monthsEl.querySelectorAll('.month').forEach(el => {
-      const i = +el.dataset.i;
-      el.querySelector('input').placeholder = nf0.format(inPeriod(i) ? (state.fxGlobal || data.months[i].fx) : data.months[i].fx);
-    });
-  }
+  $('fxClear').addEventListener('click', () => {
+    clearInputErrors($('rateMenu'));
+    state.fxGlobal = null; state.fxMonth = Array(12).fill(null);
+    changed(false); renderRate();
+  });
 
-  // ---------- Tabel produk ----------
+  // ---------- Facet filters ----------
+  const fsel = { tag: new Set(), s: new Set(), r: new Set(), c: new Set() };
+  const FACETS = [['tag', 'Unit type', v => TAG_LABEL[v] || v], ['s', 'Series', v => v], ['r', 'Market', market], ['c', 'Customer', v => v]];
+  function buildFacets() {
+    const list = items_();
+    fsel.tag.clear();
+    $('facets').innerHTML = FACETS.map(([key, title, label]) => {
+      const counts = new Map();
+      list.forEach(p => counts.set(p[key], (counts.get(p[key]) || 0) + 1));
+      if (counts.size < 2) return '';
+      const order = (key === 'tag' ? ['SET', 'CU', 'CS', 'MODEL'] : [...counts.keys()].sort((a, b) => String(a).localeCompare(String(b)))).filter(v => counts.has(v));
+      // Long lists show the first six; "Show all" reveals the rest (a checked value always stays visible).
+      const long = order.length > 8;
+      return `<fieldset class="facet${long ? ' is-collapsed' : ''}"><legend>${title}</legend>${order.map((v, i) => `
+        <label class="facet-opt${long && i >= 6 && !fsel[key].has(v) ? ' facet-extra' : ''}"><input type="checkbox" data-facet="${key}" value="${esc(v)}" ${fsel[key].has(v) ? 'checked' : ''} />
+          <span>${esc(label(v))}</span><span class="facet-n">${nf0.format(counts.get(v))}</span></label>`).join('')}${long
+        ? `<button type="button" class="btn btn-tertiary btn-sm facet-more" data-facet-more aria-expanded="false">Show all ${order.length}</button>` : ''}</fieldset>`;
+    }).join('');
+    Object.keys(fsel).forEach(key => { if (key !== 'tag') fsel[key].forEach(v => { if (!list.some(p => p[key] === v)) fsel[key].delete(v); }); });
+  }
+  $('facets').addEventListener('click', e => {
+    const more = e.target.closest('[data-facet-more]'); if (!more) return;
+    const set = more.closest('.facet'), open = set.classList.toggle('is-collapsed') === false;
+    more.setAttribute('aria-expanded', String(open));
+    more.textContent = open ? 'Show fewer' : 'Show all ' + set.querySelectorAll('.facet-opt').length;
+  });
+  $('facets').addEventListener('change', e => {
+    const box = e.target.closest('[data-facet]'); if (!box) return;
+    fsel[box.dataset.facet][box.checked ? 'add' : 'delete'](box.value);
+  });
+
+  // ---------- Model grid ----------
   const body = $('productBody');
   let items = [], rows = [];
   const items_ = () => (state.mode === SPLIT ? units : sets);
-  const signInput = (field, label, extra) => `<span class="sign-input"><button type="button" class="sign-btn" data-sign title="Flip sign (+/−)" aria-label="Flip the sign of ${label}">±</button>${extra ? '<span class="suffix" data-suffix="%">' : ''}<input class="input sm num" type="number" ${field === 'p' ? 'step="any"' : 'step="1"'} data-in="${field}" aria-label="${label}" aria-describedby="inputMessage" placeholder="±0" />${extra ? '</span>' : ''}</span>`;
+  const editInput = (field, label) => field === 'p'
+    ? `<span class="suffix" data-suffix="%"><input class="cell-input num" type="text" autocomplete="off" spellcheck="false" data-in="p" aria-label="${label}" aria-describedby="inputMessage" placeholder="–" /></span>`
+    : `<input class="cell-input num" type="text" autocomplete="off" spellcheck="false" data-in="q" aria-label="${label}" aria-describedby="inputMessage" placeholder="–" />`;
+  const actCell = (p) => `<td class="col-act"><span class="row-acts">
+      <button type="button" class="icon-btn sm month-btn" data-months title="Different qty per month" aria-label="Per-month qty for ${esc(p.k)}" aria-haspopup="dialog" aria-expanded="false">${ICON.calendar}</button>
+      <button type="button" class="icon-btn sm reset-btn" data-reset title="Reset ${esc(p.k)}" aria-label="Reset ${esc(p.k)}">${ICON.reset}</button></span></td>`;
+  const modelCell = p => `<td class="col-model"><span class="m-code">${esc(p.k)}</span><span class="m-sub" title="${esc(p.sub)}">${subOf(p)}</span><span class="m-note" data-c="note"></span><span class="sr-only row-status"></span></td>`;
 
   function buildTable() {
     items = items_();
     body.innerHTML = items.map((p, idx) => `
       <tr data-idx="${idx}">
-        <td class="nowrap"><div class="cell-main">${esc(p.k)} <span class="tag ${p.kind === 'model' ? '' : 'tag-set'}">${p.tag}</span><span class="sr-only row-status"></span></div>
-            <div class="cell-sub">${esc(p.sub)}</div><div class="row-note" data-c="note"></div><div class="mobile-base" data-c="mobilebase"></div></td>
-        <td class="product-detail"><div>${esc(p.s)}</div><div class="cell-sub">${esc(p.c)} · ${esc(p.r)}</div></td>
-        <td class="num product-base bl" data-c="qty"></td>
-        <td class="num nowrap editable-col"><span class="qty-cell">${signInput('q', 'monthly qty change ' + esc(p.k), false)}<button type="button" class="month-btn" data-months title="Different qty per month" aria-label="Per-month qty for ${esc(p.k)}" aria-expanded="false">${ICON.calendar}</button></span></td>
-        <td class="num product-base" data-c="qsim"></td>
-        <td class="num product-base bl" data-c="price"></td>
-        <td class="num nowrap editable-col">${signInput('p', 'price change ' + esc(p.k) + ', percent', true)}</td>
-        <td class="num product-base" data-c="psim"></td>
-        <td class="num product-detail bl" data-c="sales"></td>
-        <td class="reset-col"><button class="btn btn-ghost btn-sm btn-icon" type="button" data-reset title="Reset ${esc(p.k)}" aria-label="Reset ${esc(p.k)}">${ICON.reset}</button></td>
-      </tr>`).join('') + '<tr class="empty-row hidden"><td colspan="10">No products match the filter.</td></tr>';
+        ${modelCell(p)}
+        <td class="col-series">${esc(p.s)}</td>
+        <td class="col-market" title="${esc(p.c)}">${esc(market(p.r))}</td>
+        <td class="num" data-c="qty"></td>
+        <td class="num col-edit">${editInput('q', 'Monthly qty change ' + esc(p.k))}</td>
+        <td class="num" data-c="qsim"></td>
+        <td class="num" data-c="price"></td>
+        <td class="num col-edit">${editInput('p', 'Price change ' + esc(p.k) + ', percent')}</td>
+        <td class="num" data-c="psim"></td>
+        <td class="num" data-c="dop"></td>
+        ${actCell(p)}
+      </tr>`).join('') + '<tr class="empty-row hidden"><td colspan="11">No models match the filters.</td></tr>';
     rows = Array.from(body.querySelectorAll('tr[data-idx]'));
-    expanded.clear();
+    if (sortKey) requestAnimationFrame(applySort);
     $('totalCount').textContent = nf0.format(items.length);
-    $('countLabel').textContent = state.mode === SPLIT ? 'units / models' : 'products';
-    $('colModel').textContent = state.mode === SPLIT ? 'Model (unit)' : 'Model / set';
-    document.querySelectorAll('[data-mode]').forEach(b => {
-      const on = b.dataset.mode === state.mode;
-      b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
-    });
+    $('countLabel').textContent = state.mode === SPLIT ? 'units' : 'models';
+    $('colModel').textContent = state.mode === SPLIT ? 'Model (unit)' : 'Model';
+    document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode)));
+    buildFacets();
   }
-  $('showProductDetails')?.addEventListener('change', e => $('productTable').classList.toggle('show-details', e.target.checked));
 
   function avgPrice(p) { const u = sumPeriod(p.u); return u ? sumPeriod(p.sa) * 1e6 / u : 0; }
   const qtySim = (q, ch) => q.reduce((a, v, i) => a + (inPeriod(i) ? Math.max(0, v + qtyAt(ch, i)) : 0), 0);
   const qtyDelta = (p, ch) => qtySim(p.q, ch) - sumPeriod(p.q);
-  const expanded = new Set();
 
-  /** Perubahan yang berlaku dan statusnya untuk satu baris. */
+  /** The change that applies to a row and its status. */
   function effective(p) {
     if (p.kind === 'set') {
       const over = memberOverrides(p);
@@ -213,29 +283,19 @@
     return { ch: { dQty: 0, dPrice: 0 } };
   }
 
-  function setSign(input, v) {
-    input.classList.toggle('pos', v > 0);
-    input.classList.toggle('neg', v < 0);
-  }
+  function setSign(input, v) { input.classList.toggle('pos', v > 0); input.classList.toggle('neg', v < 0); }
+  const noteOf = (p, eff) => eff.mixed ? 'CU and CS differ, see Per unit' : eff.inherited ? 'Follows set ' + p.set : '';
 
-  function renderRow(tr) {
-    const p = items[+tr.dataset.idx];
-    const eff = effective(p), ch = eff.ch;
-    const qty = sumPeriod(p.q), price = avgPrice(p);
-    tr.querySelector('[data-c=qty]').textContent = nf0.format(qty);
-    tr.querySelector('[data-c=sales]').textContent = mn(sumPeriod(p.sa));
-    tr.querySelector('[data-c=price]').textContent = price ? nf0.format(price) : '–';
-    tr.querySelector('[data-c=mobilebase]').textContent = 'Base: ' + nf0.format(qty) + ' units · ' + (price ? 'Rp ' + nf0.format(price) : 'price –');
+  /** Fill the editable inputs, row status and action buttons of a grid row (manual and ranked share this). */
+  function renderInputs(tr, p, eff) {
+    const ch = eff.ch;
     const qi = tr.querySelector('[data-in=q]'), pi = tr.querySelector('[data-in=p]');
     const monthly = hasMonths(ch) && !eff.mixed;
-    const shownQ = eff.mixed || monthly ? '' : ch.dQty, shownP = eff.mixed ? 0 : ch.dPrice;
-    if (document.activeElement !== qi && qi.getAttribute('aria-invalid') !== 'true') qi.value = shownQ ? shownQ : '';
-    if (document.activeElement !== pi && pi.getAttribute('aria-invalid') !== 'true') {
-      pi.value = shownP ? +(shownP * 100).toFixed(4) : '';
-    }
-    qi.placeholder = eff.mixed ? 'per unit' : monthly ? 'Σ ' + dint(qtyDelta(p, ch)) : '±0';
-    qi.title = monthly ? 'Varies by month · total ' + dint(qtyDelta(p, ch)) + ' units in the period' : '';
-    pi.placeholder = eff.mixed ? 'per unit' : '±0';
+    if (document.activeElement !== qi && qi.getAttribute('aria-invalid') !== 'true') qi.value = eff.mixed || monthly || !ch.dQty ? '' : fmtQ(ch.dQty);
+    if (document.activeElement !== pi && pi.getAttribute('aria-invalid') !== 'true') pi.value = eff.mixed || !ch.dPrice ? '' : fmtP(+(ch.dPrice * 100).toFixed(4));
+    qi.placeholder = eff.mixed ? 'per unit' : monthly ? 'Σ ' + dint(qtyDelta(p, ch)) : '–';
+    qi.title = monthly ? 'Varies by month, ' + dint(qtyDelta(p, ch)) + ' units in the period' : '';
+    pi.placeholder = eff.mixed ? 'per unit' : '–';
     qi.classList.toggle('changed', (monthly || !!ch.dQty) && !eff.mixed);
     pi.classList.toggle('changed', !!ch.dPrice && !eff.mixed);
     qi.classList.toggle('inherited', !!eff.inherited);
@@ -244,65 +304,86 @@
     const mb = tr.querySelector('[data-months]');
     mb.classList.toggle('on', monthly);
     mb.disabled = !!eff.mixed;
-    mb.setAttribute('aria-expanded', String(expanded.has(p.k)));
-
-    // Simulated qty: a set counts CU units; a mixed set uses the CU unit change.
-    const qs = qtySim(p.q, ch);
-    const qsEl = tr.querySelector('[data-c=qsim]');
-    qsEl.textContent = nf0.format(qs);
-    qsEl.className = 'num product-base ' + (Math.abs(qs - qty) >= 0.5 ? toneCls(qs - qty) + ' strong' : '');
-    const ps = tr.querySelector('[data-c=psim]');
-    ps.textContent = eff.mixed ? 'per unit' : price ? nf0.format(price * (1 + (ch.dPrice || 0))) : '–';
-    ps.className = 'num product-base ' + (!eff.mixed && ch.dPrice ? toneCls(ch.dPrice) + ' strong' : '');
-
-    const note = tr.querySelector('[data-c=note]');
-    note.textContent = eff.mixed ? 'CU & CS set differently (see per-unit view)' : eff.inherited ? 'Follows the change of set ' + p.set : '';
+    mb.setAttribute('aria-expanded', String(!!popItem && K(popItem.k) === K(p.k)));
+    tr.querySelector('[data-c=note]').textContent = noteOf(p, eff);
     const isChanged = !!(eff.mixed || hasAny(eff.own) || eff.inherited);
     tr.classList.toggle('is-changed', isChanged);
     tr.dataset.changed = isChanged ? '1' : '0';
     tr.querySelector('.row-status').textContent = isChanged ? ', changed' : '';
-    tr.querySelector('[data-reset]').disabled = !(eff.own || eff.mixed || tr.querySelector('[aria-invalid="true"]'));
-    renderMonthRow(tr);
+    const canReset = !!(eff.own || eff.mixed || tr.querySelector('[aria-invalid="true"]'));
+    tr.querySelector('[data-reset]').disabled = !canReset;
+    tr.querySelector('[data-reset]').classList.toggle('is-hidden', !canReset);
   }
 
-  // ---------- Per-month qty row ----------
-  function monthRowOf(tr) { const n = tr.nextElementSibling; return n && n.classList.contains('month-row') ? n : null; }
-  function toggleMonths(tr) {
-    const p = items[+tr.dataset.idx];
-    if (expanded.has(p.k)) { expanded.delete(p.k); monthRowOf(tr)?.remove(); renderRow(tr); return; }
-    expanded.add(p.k);
-    const mr = document.createElement('tr');
-    mr.className = 'month-row' + (tr.classList.contains('is-changed') ? ' is-changed' : '');
-    mr.innerHTML = `<td colspan="10"><div class="month-editor">
-      <div class="month-grid">${data.months.map((m, i) => `<label class="mcell" data-i="${i}"><span class="mname">${m.name}</span><span class="mbase" data-mb="${i}"></span>
-        <input class="input sm num" type="number" step="1" data-m="${i}" aria-label="Qty change ${esc(p.k)} ${m.name}" placeholder="±0" /></label>`).join('')}</div>
-      <div class="month-foot"><span data-msum></span><button type="button" class="btn btn-link" data-months-flat>Use one value for all months</button></div></div></td>`;
-    tr.after(mr);
-    renderRow(tr);
-    mr.querySelector('input:not(:disabled)')?.focus();
-  }
-  function renderMonthRow(tr) {
-    const mr = monthRowOf(tr); if (!mr) return;
+  function renderRow(tr) {
     const p = items[+tr.dataset.idx];
     const eff = effective(p), ch = eff.ch;
-    mr.classList.toggle('hidden', tr.classList.contains('hidden'));
-    mr.classList.toggle('is-changed', tr.classList.contains('is-changed'));
-    mr.querySelectorAll('.mcell').forEach(cell => {
-      const i = +cell.dataset.i, on = inPeriod(i);
-      const input = cell.querySelector('input');
-      cell.classList.toggle('off', !on);
-      input.disabled = !on || !!eff.mixed;
-      cell.querySelector('[data-mb]').textContent = 'base ' + nf0.format(p.q[i] || 0);
-      if (document.activeElement !== input && input.getAttribute('aria-invalid') !== 'true') { const v = qtyAt(ch, i); input.value = v ? v : ''; }
-      input.classList.toggle('changed', !!qtyAt(ch, i));
-      setSign(input, qtyAt(ch, i));
-    });
-    const d = qtyDelta(p, ch);
-    mr.querySelector('[data-msum]').innerHTML = `Δ qty in period <b class="${toneCls(d)}">${dint(d)}</b> units · simulated qty <b>${nf0.format(qtySim(p.q, ch))}</b>`;
-    mr.querySelector('[data-months-flat]').disabled = !hasMonths(ch);
+    const qty = sumPeriod(p.q), price = avgPrice(p);
+    tr.querySelector('[data-c=qty]').textContent = nf0.format(qty);
+    tr.querySelector('[data-c=price]').textContent = price ? nf0.format(price) : '–';
+    renderInputs(tr, p, eff);
+    const qs = qtySim(p.q, ch);
+    const qsEl = tr.querySelector('[data-c=qsim]');
+    qsEl.textContent = nf0.format(qs);
+    qsEl.className = 'num' + (Math.abs(qs - qty) >= 0.5 ? ' v-sim' : '');
+    const ps = tr.querySelector('[data-c=psim]');
+    ps.textContent = eff.mixed ? 'per unit' : price ? nf0.format(price * (1 + (ch.dPrice || 0))) : '–';
+    ps.className = 'num' + (!eff.mixed && ch.dPrice ? ' v-sim' : '');
+    renderDop(tr.querySelector('[data-c=dop]'), p);
+    if (popItem && K(popItem.k) === K(p.k)) renderMonthPop();
   }
 
-  /** Change one field. Pada set: perubahan berlaku seragam untuk CU & CS, jadi pengaturan per unit dihapus. */
+  // Δ OP per row comes from the last server calculation ([model, set key, unit type, Δ OP]).
+  let dopByModel = new Map(), dopBySet = new Map(), dopStale = true;
+  function setDop(models) {
+    dopByModel = new Map(); dopBySet = new Map();
+    (models || []).forEach(([m, set, type, d]) => {
+      dopByModel.set(K(m), (dopByModel.get(K(m)) || 0) + d);
+      if (type === 'CU' || type === 'CS') dopBySet.set(K(set), (dopBySet.get(K(set)) || 0) + d);
+    });
+    dopStale = false;
+  }
+  const dopOf = p => (p.kind === 'set' ? dopBySet.get(K(p.k)) : dopByModel.get(K(p.k))) || 0;
+  function renderDop(cell, p) {
+    if (!cell) return;
+    const v = dopOf(p);
+    cell.textContent = dmn(v);
+    cell.className = 'num v-dop ' + toneCls(v) + (dopStale ? ' is-stale' : '');
+  }
+  const renderAllDop = () => {
+    rows.forEach(tr => renderDop(tr.querySelector('[data-c=dop]'), items[+tr.dataset.idx]));
+  };
+
+  // ---------- Sorting (header buttons). Rows keep their order while typing; they re-sort only on a header click. ----------
+  let sortKey = '', sortDir = 1;
+  const SORT = {
+    k: p => p.k, s: p => p.s, r: p => market(p.r),
+    qty: p => sumPeriod(p.q), qsim: p => qtySim(p.q, effective(p).ch),
+    price: p => avgPrice(p), psim: p => { const e = effective(p); return avgPrice(p) * (1 + (e.mixed ? 0 : e.ch.dPrice || 0)); },
+    dop: p => dopOf(p)
+  };
+  function applySort() {
+    document.querySelectorAll('#productTable th[data-sort]').forEach(th =>
+      th.setAttribute('aria-sort', th.dataset.sort === sortKey ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'));
+    const order = rows.slice();
+    if (sortKey) {
+      const f = SORT[sortKey];
+      order.sort((a, b) => {
+        const x = f(items[+a.dataset.idx]), y = f(items[+b.dataset.idx]);
+        return (typeof x === 'string' ? x.localeCompare(y, 'en', { numeric: true }) : x - y) * sortDir;
+      });
+    } else order.sort((a, b) => a.dataset.idx - b.dataset.idx);
+    const empty = body.querySelector('.empty-row');
+    order.forEach(tr => body.insertBefore(tr, empty));
+  }
+  document.querySelectorAll('#productTable th[data-sort] button').forEach(b => b.addEventListener('click', () => {
+    const key = b.closest('th').dataset.sort;
+    // A click cycles ascending, descending, then back to the MP Maps order.
+    if (sortKey !== key) { sortKey = key; sortDir = 1; } else if (sortDir > 0) sortDir = -1; else sortKey = '';
+    applySort();
+  }));
+
+  /** Change one field. On a set the change applies to CU & CS alike, so per-unit settings are removed. */
   function setChange(item, field, value) {
     if (item.kind === 'set') {
       const base = effective(item);
@@ -334,138 +415,192 @@
     arr[i] = value;
     setMonths(item, arr);
   }
-  function setBoth(item, change) {
-    if (item.kind === 'set') item.members.forEach(m => delete state.products[m]);
-    if (!hasAny(change)) delete state.products[item.k]; else state.products[item.k] = { ...change };
-  }
   function resetItem(item) {
     delete state.products[item.k];
     if (item.kind === 'set') item.members.forEach(m => delete state.products[m]);
   }
 
+  /** Shared input handling for the manual and the ranked grid. */
+  function onCellInput(e, item, after) {
+    const v = readNum(e.target, e.target.dataset.in);
+    if (!validateNumber(e.target, e.target.dataset.in)) return;
+    if (e.target.dataset.in === 'q') setChange(item, 'dQty', isFinite(v) ? Math.round(v) : 0);
+    if (e.target.dataset.in === 'p') setChange(item, 'dPrice', isFinite(v) && v > -100 ? v / 100 : 0);
+    after();
+    changed(false);
+  }
   body.addEventListener('input', e => {
-    if (e.target.dataset.m !== undefined) {
-      const mr = e.target.closest('tr.month-row'), tr = mr?.previousElementSibling; if (!tr) return;
-      if (!validateNumber(e.target, 'q')) return;
-      const v = parseFloat(e.target.value);
-      setMonth(items[+tr.dataset.idx], +e.target.dataset.m, isFinite(v) ? Math.round(v) : 0);
-      renderRow(tr); changed(false);
-      return;
-    }
     const tr = e.target.closest('tr[data-idx]'); if (!tr || !e.target.dataset.in) return;
     const p = items[+tr.dataset.idx];
-    const v = parseFloat(e.target.value);
-    if (!validateNumber(e.target, e.target.dataset.in)) return;
-    if (e.target.dataset.in === 'q') setChange(p, 'dQty', isFinite(v) ? Math.round(v) : 0);
-    if (e.target.dataset.in === 'p') setChange(p, 'dPrice', isFinite(v) && v > -100 ? v / 100 : 0);
-    renderRow(tr);
-    changed(false);
+    onCellInput(e, p, () => { renderRow(tr); syncRankRow(p); });
   });
   body.addEventListener('click', e => {
-    const sign = e.target.closest('[data-sign]');
-    if (sign) {
-      const input = sign.parentElement.querySelector('input');
-      const v = parseFloat(input.value);
-      if (isFinite(v) && v !== 0) { input.value = String(-v); input.dispatchEvent(new Event('input', { bubbles: true })); }
-      input.focus();
-      return;
-    }
     const mbtn = e.target.closest('[data-months]');
-    if (mbtn) { toggleMonths(mbtn.closest('tr[data-idx]')); return; }
-    const flat = e.target.closest('[data-months-flat]');
-    if (flat) {
-      const tr = flat.closest('tr.month-row').previousElementSibling, p = items[+tr.dataset.idx];
-      const ch = effective(p).ch, vals = Array.from({ length: 12 }, (_, i) => qtyAt(ch, i)).filter((v, i) => inPeriod(i));
-      const avg = vals.length ? Math.round(vals.reduce((a, v) => a + v, 0) / vals.length) : 0;
-      clearInputErrors(flat.closest('tr.month-row'));
-      setChange(p, 'dQty', avg); renderRow(tr); changed(false);
-      return;
-    }
+    if (mbtn) { const tr = mbtn.closest('tr[data-idx]'); toggleMonths(items[+tr.dataset.idx], mbtn); return; }
     const btn = e.target.closest('[data-reset]'); if (!btn) return;
-    const tr = btn.closest('tr'); clearInputErrors(tr); const mr = monthRowOf(tr); if (mr) clearInputErrors(mr);
-    resetItem(items[+tr.dataset.idx]);
-    renderRow(tr); changed(false);
+    const tr = btn.closest('tr'), p = items[+tr.dataset.idx];
+    clearInputErrors(tr);
+    resetItem(p);
+    renderRow(tr); syncRankRow(p); changed(false);
   });
 
-  // ---------- Mode gabung / pisah ----------
+  // ---------- Per-month qty popover ----------
+  const pop = $('monthPop'), grid = $('monthGrid');
+  let popItem = null, popAnchor = null;
+  grid.innerHTML = data.months.map((m, i) => `<label class="mcell" data-i="${i}"><span class="mcell-head"><span class="mname">${m.name}</span><span class="mbase" data-mb="${i}"></span></span>
+      <input class="cell-input num" type="text" autocomplete="off" spellcheck="false" data-m="${i}" placeholder="–" /></label>`).join('');
+  function placePop() {
+    if (!popItem || !popAnchor) return;
+    const r = popAnchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    let left = Math.min(window.innerWidth - w - 8, Math.max(8, r.right - w));
+    let top = r.bottom + 6;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+    pop.style.left = left + 'px'; pop.style.top = top + 'px';
+  }
+  function toggleMonths(item, anchor) {
+    if (popItem && K(popItem.k) === K(item.k)) { closeMonths(); return; }
+    if (popItem) closeMonths(false);
+    popItem = item; popAnchor = anchor;
+    $('monthPopTitle').textContent = item.k;
+    grid.querySelectorAll('input').forEach(input => input.setAttribute('aria-label', 'Qty change ' + item.k + ' ' + data.months[+input.dataset.m].name));
+    pop.hidden = false;
+    renderMonthPop(); placePop();
+    syncButtons(item);
+    grid.querySelector('input:not(:disabled)')?.focus();
+  }
+  function closeMonths(restoreFocus = true) {
+    if (!popItem) return;
+    const item = popItem, anchor = popAnchor;
+    clearInputErrors(pop);
+    popItem = null; popAnchor = null; pop.hidden = true;
+    syncButtons(item);
+    updateActions();
+    if (restoreFocus && anchor?.isConnected) anchor.focus();
+  }
+  const syncButtons = item => document.querySelectorAll('#productBody tr, #recBody tr').forEach(tr => {
+    const p = tr.dataset.idx !== undefined ? items[+tr.dataset.idx] : tr.dataset.key ? itemByKey(tr.dataset.key) : null;
+    if (p && K(p.k) === K(item.k)) tr.querySelector('[data-months]')?.setAttribute('aria-expanded', String(!!popItem && K(popItem.k) === K(p.k)));
+  });
+  function renderMonthPop() {
+    if (!popItem) return;
+    const p = popItem, eff = effective(p), ch = eff.ch;
+    grid.querySelectorAll('.mcell').forEach(cell => {
+      const i = +cell.dataset.i, on = inPeriod(i);
+      const input = cell.querySelector('input');
+      cell.classList.toggle('off', !on);
+      input.disabled = !on || !!eff.mixed;
+      cell.querySelector('[data-mb]').textContent = nf0.format(p.q[i] || 0);
+      if (document.activeElement !== input && input.getAttribute('aria-invalid') !== 'true') { const v = qtyAt(ch, i); input.value = v ? fmtQ(v) : ''; }
+      input.classList.toggle('changed', !!qtyAt(ch, i));
+      setSign(input, qtyAt(ch, i));
+    });
+    const d = qtyDelta(p, ch);
+    $('monthSum').innerHTML = `Period total <b class="${toneCls(d)}">${dint(d)} units</b>`;
+    $('monthFlat').disabled = !hasMonths(ch);
+  }
+  grid.addEventListener('input', e => {
+    if (!popItem || e.target.dataset.m === undefined) return;
+    if (!validateNumber(e.target, 'q')) return;
+    const v = readNum(e.target, 'q');
+    setMonth(popItem, +e.target.dataset.m, isFinite(v) ? Math.round(v) : 0);
+    syncManualRow(popItem); syncRankRow(popItem); renderMonthPop(); changed(false);
+  });
+  $('monthFlat').addEventListener('click', () => {
+    if (!popItem) return;
+    const ch = effective(popItem).ch, vals = Array.from({ length: 12 }, (_, i) => qtyAt(ch, i)).filter((v, i) => inPeriod(i));
+    const avg = vals.length ? Math.round(vals.reduce((a, v) => a + v, 0) / vals.length) : 0;
+    clearInputErrors(pop);
+    setChange(popItem, 'dQty', avg); syncManualRow(popItem); syncRankRow(popItem); renderMonthPop(); changed(false);
+  });
+  pop.querySelectorAll('[data-pop-close]').forEach(b => b.addEventListener('click', () => closeMonths()));
+  pop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closeMonths(); } });
+  document.addEventListener('mousedown', e => { if (popItem && !pop.contains(e.target) && !e.target.closest('[data-months]')) closeMonths(false); });
+  window.addEventListener('resize', placePop);
+  ['manualWrap', 'recWrap'].forEach(id => $(id).addEventListener('scroll', placePop, { passive: true }));
+
+  // ---------- Per set / per unit ----------
   document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
     const mode = b.dataset.mode === SPLIT ? SPLIT : COMBINED;
     if (mode === state.mode) return;
     if (invalidInputs().length) { invalidInputs()[0].focus(); return; }
+    closeMonths(false);
     if (mode === SPLIT) toSplit(); else toCombined();
     state.mode = mode;
+    dopStale = true;
     buildTable(); rows.forEach(renderRow); changed(false);
     scheduleRank(0);
   }));
 
   // ---------- Filter ----------
-  const filters = { q: $('fq'), unit: $('funit'), series: $('fseries'), customer: $('fcustomer'), region: $('fregion'), changed: $('fchanged') };
+  const fq = $('fq'), fchanged = $('fchanged');
   const isItemChanged = p => { const e = effective(p); return !!(e.mixed || e.inherited || hasAny(e.own)); };
-  const filterActive = () => !!(filters.q.value.trim() || filters.unit.value || filters.series.value || filters.customer.value || filters.region.value || filters.changed.checked);
+  const filterActive = () => !!(fq.value.trim() || fchanged.checked || Object.values(fsel).some(s => s.size));
   function matches(p) {
-    const q = filters.q.value.trim().toLowerCase();
+    const q = fq.value.trim().toLowerCase();
     return (!q || (p.k + ' ' + p.sub + ' ' + p.members.join(' ')).toLowerCase().includes(q))
-      && (!filters.unit.value || p.units.split(' ').includes(filters.unit.value))
-      && (!filters.series.value || p.s === filters.series.value)
-      && (!filters.customer.value || p.c === filters.customer.value) && (!filters.region.value || p.r === filters.region.value)
-      && (!filters.changed.checked || isItemChanged(p));
+      && Object.entries(fsel).every(([key, set]) => !set.size || set.has(p[key]))
+      && (!fchanged.checked || isItemChanged(p));
   }
   function applyFilter() {
     let n = 0;
     rows.forEach(tr => {
       const ok = matches(items[+tr.dataset.idx]);
       tr.classList.toggle('hidden', !ok);
-      monthRowOf(tr)?.classList.toggle('hidden', !ok);
       if (ok) n++;
     });
     body.querySelector('.empty-row').classList.toggle('hidden', n > 0);
     $('filteredCount').textContent = nf0.format(n);
-    const active = [filters.unit.value, filters.series.value, filters.customer.value, filters.region.value].filter(Boolean).length;
-    if ($('activeFilters')) $('activeFilters').textContent = active ? active + ' active' : '';
-    $('clearFilters')?.classList.toggle('hidden', !filterActive());
+    $('changedFacetCount').textContent = nf0.format(items.filter(isItemChanged).length);
+    $('clearFilters').disabled = !filterActive();
   }
   const onFilter = () => { applyFilter(); scheduleRank(); };
   $('filters').addEventListener('input', onFilter);
   $('filters').addEventListener('change', onFilter);
-  $('clearFilters')?.addEventListener('click', () => {
-    Object.values(filters).forEach(f => { if (f.type === 'checkbox') f.checked = false; else f.value = ''; });
-    onFilter(); filters.q.focus();
+  $('clearFilters').addEventListener('click', () => {
+    fq.value = ''; fchanged.checked = false;
+    Object.values(fsel).forEach(s => s.clear());
+    $('facets').querySelectorAll('input').forEach(b => { b.checked = false; });
+    onFilter(); fq.focus();
   });
 
   function clearInputErrors(scope) {
     scope.querySelectorAll('input[aria-invalid="true"]').forEach(input => { input.setCustomValidity(''); input.removeAttribute('aria-invalid'); delete input.dataset.error; });
   }
   const resetProducts = () => {
+    closeMonths(false);
     state.products = {}; clearInputErrors($('productSection'));
     rows.forEach(renderRow); changed(false);
     if (recOn()) $('recBody').querySelectorAll('tr[data-key]').forEach(tr => { renderRankRow(tr); ownDelta(tr.dataset.key, 0); });
   };
-  $('resetProducts').addEventListener('click', () => window.OpUI.confirm('Reset all sales qty and sales price changes? The period and exchange rate stay as they are.', resetProducts, 'Reset qty and price', 'Reset'));
+  $('resetProducts').addEventListener('click', () => window.OpUI.confirm('Discard every qty and price change? The period and exchange rate stay as they are.', resetProducts, 'Discard changes', 'Discard'));
   $('btnResetAll').addEventListener('click', () => window.OpUI.confirm('Reset the period, exchange rate, sales qty and sales price to the base data?', () => {
-    const { mode, sim } = state; state = blank(); state.mode = mode; state.sim = sim;
+    closeMonths(false);
+    const { mode, sim, name } = state; state = blank(); state.mode = mode; state.sim = sim; state.name = name; fxUi = 'base';
     clearInputErrors($('editor')); renderAll(); changed(true);
     if (recOn()) scheduleRank(0);
-  }, 'Reset the whole simulation', 'Reset all'));
+  }, 'Reset the simulation', 'Reset'));
 
-  // ---------- Ringkasan (server) ----------
-  let timer = null, seq = 0, previewController = null, calculationState = 'pending';
-  const invalidInputs = () => Array.from(document.querySelectorAll('#editor input[aria-invalid="true"]')).filter(input => !input.disabled && !['recQty', 'recPrice'].includes(input.id));
+  // ---------- Calculation (server) and profit line ----------
+  let timer = null, seq = 0, previewController = null, calculationState = 'pending', lastResult = null;
+  const invalidInputs = () => Array.from(document.querySelectorAll('#editor input[aria-invalid="true"], #monthPop input[aria-invalid="true"]'))
+    .filter(input => !input.disabled && !['recQty', 'recPrice'].includes(input.id));
+  const status = (text, kind) => { const s = $('previewStatus'); s.textContent = text; s.dataset.kind = kind || ''; };
   function invalidatePreview() {
     clearTimeout(timer); ++seq; previewController?.abort();
     $('summary').classList.remove('loading'); $('summary').setAttribute('aria-busy', 'false');
-    calculationState = 'invalid'; previewStatus('Check the input');
-    $('compactOp').textContent = '–';
-    $('sumOpDelta').textContent = 'Not updated'; tone($('sumOpDelta'), 0);
+    $('editor').classList.add('is-calc');
+    calculationState = 'invalid';
     $('retryPreview').classList.add('hidden'); updateActions();
   }
   function validateNumber(input, kind) {
     input.setCustomValidity('');
-    const v = input.valueAsNumber;
-    const invalidNumber = input.validity.badInput || (input.value !== '' && !Number.isFinite(v));
+    const v = readNum(input, kind);
+    const blank = isBlank(input);
+    const invalidNumber = input.validity.badInput || (!blank && !Number.isFinite(v));
     const message = invalidNumber ? 'Enter a valid number.'
-      : kind === 'p' && input.value !== '' && v <= -100 ? 'The sales price change must be greater than -100%.'
-      : kind === 'q' && input.value !== '' && !Number.isInteger(v) ? 'Qty must be a whole number.'
-      : kind === 'fx' && input.value !== '' && (!Number.isInteger(v) || v <= 0) ? 'The exchange rate must be a whole number above 0, or empty for the base rate.' : '';
+      : kind === 'p' && !blank && v <= -100 ? 'The price change must be above −100%.'
+      : kind === 'q' && !blank && !Number.isInteger(v) ? 'Qty must be a whole number.'
+      : kind === 'fx' && !blank && (!Number.isInteger(v) || v <= 0) ? 'The exchange rate must be a whole number above 0, or empty for the base rate.' : '';
     input.setCustomValidity(message); input.setAttribute('aria-invalid', String(!!message)); input.dataset.error = message;
     if (message) { invalidatePreview(); return false; }
     return true;
@@ -478,6 +613,45 @@
   const post = (url, body, signal) => fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'RequestVerificationToken': token }, body: JSON.stringify(body), signal
   });
+
+  /** Profit line bridge: a zero line across the middle; totals scale against each other, the four effects against
+      the largest effect. Positive values rise above the line, negative ones hang below it in red. */
+  function renderBridge(r) {
+    const steps = { base: r.base.op, qty: r.bridge.volume, price: r.bridge.price, import: r.bridge.importCharge, rate: r.bridge.fx, sim: r.sim.op };
+    const maxTotal = Math.max(Math.abs(steps.base), Math.abs(steps.sim), 1e-9);
+    const maxEffect = Math.max(...['qty', 'price', 'import', 'rate'].map(k => Math.abs(steps[k])), 1e-9);
+    document.querySelectorAll('#plBridge [data-step]').forEach(el => {
+      const key = el.dataset.step, v = steps[key], total = key === 'base' || key === 'sim';
+      const bar = el.querySelector('.wf-bar'), val = el.querySelector('.wf-val');
+      const h = Math.abs(v) < 0.05 ? 0 : Math.max(8, Math.abs(v) / (total ? maxTotal : maxEffect) * 100);
+      const hh = 'max(2px, ' + (h / 2) + '%)';
+      bar.style.height = h ? hh : '0';
+      bar.style.top = v >= 0 ? 'calc(50% - ' + hh + ')' : 'calc(50% + 1px)';
+      bar.className = 'wf-bar ' + (v < -0.05 ? 'neg' : total ? key : v > 0.05 ? 'pos' : 'flat');
+      val.textContent = total ? mn(v) : dmn(v);
+      val.className = 'wf-val ' + (total ? '' : toneCls(v));
+    });
+    $('plBridge').setAttribute('aria-label', `Profit bridge: base ${mn(steps.base)}, qty ${dmn(steps.qty)}, price ${dmn(steps.price)}, import charge ${dmn(steps.import)}, exchange rate ${dmn(steps.rate)}, simulated ${mn(steps.sim)} million IDR`);
+  }
+  function renderResult(r) {
+    const d = r.sim.op - r.base.op;
+    $('plOp').textContent = mn(r.sim.op);
+    const chip = $('plDelta');
+    chip.textContent = (d > 0.05 ? '↑ ' : d < -0.05 ? '↓ ' : '') + dmn(d);
+    chip.title = 'Change vs base operating profit ' + mn(r.base.op);
+    $('plOp').title = 'Operating margin ' + neg(nf2.format(r.sim.opPct * 100)) + '%';
+    tone(chip, d);
+    renderBridge(r);
+    $('plSales').textContent = mn(r.sim.sales);
+    const dSales = r.sim.sales - r.base.sales;
+    $('plSalesDelta').textContent = Math.abs(dSales) < 0.05 ? '' : dmn(dSales);
+    tone($('plSalesDelta'), dSales);
+    $('plMargin').textContent = neg(nf2.format(r.sim.opPct * 100)) + '%';
+    $('plMargin').title = 'OP ÷ sales amount. Base ' + neg(nf2.format(r.base.opPct * 100)) + '%';
+    const dMargin = (r.sim.opPct - r.base.opPct) * 100;
+    $('plMarginDelta').textContent = Math.abs(dMargin) < 0.005 ? '' : (dMargin > 0 ? '+' : '') + neg(nf2.format(dMargin)) + ' pt';
+    tone($('plMarginDelta'), Math.abs(dMargin) < 0.005 ? 0 : dMargin);
+  }
   async function preview() {
     if (invalidInputs().length) { invalidatePreview(); return; }
     const my = seq;
@@ -485,7 +659,7 @@
     calculationState = 'pending'; updateActions();
     $('summary').classList.add('loading');
     $('summary').setAttribute('aria-busy', 'true');
-    previewStatus('Calculating…');
+    $('editor').classList.add('is-calc');
     try {
       const res = await post(data.urls.preview, payload(), previewController.signal);
       if (res.status === 401) { location.reload(); return; }
@@ -493,46 +667,19 @@
       const r = await res.json();
       if (my !== seq) return;
       calculationState = 'ready';
-      const d = r.sim.op - r.base.op;
-      $('sumOpSim').textContent = mn(r.sim.op);
-      $('compactOp').textContent = mn(r.sim.op);
-      tone($('compactOp'), r.sim.op);
-      $('sumOpDelta').textContent = (d > 0.05 ? '↑ ' : d < -0.05 ? '↓ ' : '') + dmn(d);
-      $('sumBaseHint').textContent = 'Million IDR · base ' + mn(r.base.op);
-      tone($('sumOpDelta'), d);
-      $('sumBig').classList.toggle('neg', r.sim.op < 0);
-      $('sumOpBase').textContent = mn(r.base.op);
-      $('sumSalesB').textContent = mn(r.base.sales);
-      $('sumSales').textContent = mn(r.sim.sales);
-      const dSales = r.sim.sales - r.base.sales, dSalesPct = r.base.sales ? dSales / Math.abs(r.base.sales) * 100 : 0;
-      $('kpiSalesDelta').textContent = (dSales > 0.05 ? '↑ ' : dSales < -0.05 ? '↓ ' : '') + (Math.abs(dSalesPct) < 0.05 ? '0,0%' : (dSalesPct > 0 ? '+' : '') + nf1.format(dSalesPct) + '%');
-      tone($('kpiSalesDelta'), dSales);
-      $('kpiSalesCap').textContent = 'Million IDR · base ' + mn(r.base.sales);
-      $('sumMp').textContent = mn(r.sim.marginalProfit);
-      $('sumOpPct').textContent = nf2.format(r.sim.opPct * 100) + '%';
-      $('sumOpPct').title = 'Base OP %: ' + nf2.format(r.base.opPct * 100) + '%';
-      const dMargin = (r.sim.opPct - r.base.opPct) * 100;
-      $('kpiMarginDelta').textContent = (dMargin > 0.005 ? '↑ +' : dMargin < -0.005 ? '↓ ' : '') + nf2.format(dMargin) + ' pt';
-      tone($('kpiMarginDelta'), Math.abs(dMargin) < 0.005 ? 0 : dMargin);
-      $('kpiMarginCap').textContent = 'Base OP % ' + nf2.format(r.base.opPct * 100) + '%';
-      [['brVol', r.bridge.volume], ['brPrice', r.bridge.price], ['brImp', r.bridge.importCharge], ['brFx', r.bridge.fx], ['brTotal', r.bridge.total]]
-        .forEach(([id, v]) => { $(id).textContent = dmn(v); tone($(id), v); });
-      const maxBridge = Math.max(0.0001, ...[r.bridge.volume, r.bridge.price, r.bridge.importCharge, r.bridge.fx].map(Math.abs));
-      [['brVolBar', r.bridge.volume], ['brPriceBar', r.bridge.price], ['brImpBar', r.bridge.importCharge], ['brFxBar', r.bridge.fx]]
-        .forEach(([id, v]) => { $(id).style.width = (Math.abs(v) / maxBridge * 100).toFixed(1) + '%'; tone($(id), v); });
-      document.querySelectorAll('.kpi-card').forEach(card => { card.classList.remove('updated'); void card.offsetWidth; card.classList.add('updated'); });
-      previewStatus('Live');
+      lastResult = r;
+      renderResult(r);
+      setDop(r.models); renderAllDop();
       $('retryPreview').classList.add('hidden');
     } catch (e) {
       if (my !== seq) return;
       calculationState = 'error';
-      previewStatus('Failed to calculate');
-      $('sumOpDelta').textContent = 'Not updated'; tone($('sumOpDelta'), 0);
       $('retryPreview').classList.remove('hidden');
     } finally {
       if (my === seq) {
         $('summary').classList.remove('loading');
         $('summary').setAttribute('aria-busy', 'false');
+        $('editor').classList.remove('is-calc');
         updateActions();
       }
     }
@@ -545,32 +692,24 @@
     $('inputMessage').classList.toggle('hidden', !invalid);
     $('inputMessage').textContent = invalid ? (errors[0].getAttribute('aria-label') || 'Simulation input') + ': ' + (errors[0].dataset.error || 'Check the number you entered.') : '';
     $('btnGenerate').disabled = n === 0 || invalid || calculationState !== 'ready';
-    // Only problems are shown under the bridge; the disabled save button explains itself on hover.
-    const note = invalid ? 'Fix the highlighted input before saving.'
-      : calculationState === 'error' ? 'The calculation did not succeed. Try again before saving.' : '';
-    $('needModel').textContent = note;
-    $('readyNote').classList.toggle('hidden', !note);
-    $('btnGenerate').title = n === 0 ? 'Change the sales qty or sales price of a model to save.' : '';
+    $('btnGenerate').title = invalid ? 'Fix the highlighted input first' : n === 0 ? 'Change the qty or price of a model to save' : '';
     $('summary').classList.toggle('input-error', invalid);
-    $('resetProducts').disabled = n === 0 && !errors.some(input => input.closest('#productSection'));
-    $('btnResetAll').disabled = n === 0 && !invalid && !state.fxGlobal && !state.fxMonth.some(v => v > 0)
-      && state.monthStart === 1 && state.monthEnd === 12;
+    $('resetProducts').disabled = n === 0 && !errors.some(input => input.closest('#productSection, #monthPop'));
+    $('btnResetAll').disabled = n === 0 && !invalid && !fxTouched() && !periodTouched();
+    $('unsavedTag').classList.toggle('hidden', n === 0 && !fxTouched() && !periodTouched());
+    if (invalid) status('Fix the highlighted input', 'err');
+    else if (calculationState === 'error') status('Calculation failed', 'err');
+    else if (calculationState === 'pending') status('Calculating…', 'busy');
+    else status(n === 0 ? 'No models changed' : n + (n === 1 ? ' model changed' : ' models changed'));
   }
 
   function changed(full) {
-    if (full) { renderPeriod(); rows.forEach(renderRow); }
+    if (full) { renderPeriod(); rows.forEach(renderRow); renderMonthPop(); }
     applyFilter();
-    const n = changedCount();
-    $('kpiChanged').textContent = nf0.format(n);
     updateTotals();
-    $('resetProducts').disabled = n === 0 && !invalidInputs().some(input => input.closest('#productSection'));
-    $('btnResetAll').disabled = n === 0 && !state.fxGlobal && !state.fxMonth.some(v => v > 0)
-      && state.monthStart === 1 && state.monthEnd === 12;
     clearTimeout(timer); ++seq; previewController?.abort();
     calculationState = invalidInputs().length ? 'invalid' : 'pending';
-    $('compactOp').textContent = '–';
-    $('sumOpDelta').textContent = 'Updating…'; tone($('sumOpDelta'), 0);
-    previewStatus(calculationState === 'invalid' ? 'Check the input' : 'Waiting for calculation…');
+    $('editor').classList.add('is-calc');
     $('retryPreview').classList.add('hidden');
     updateActions();
     saveDraft();
@@ -580,51 +719,48 @@
     else if (recOn() && full) $('recBody').querySelectorAll('tr[data-key]').forEach(tr => renderRankRow(tr));
   }
   let lastPeriodKey = '';
-  /** Total qty change over the period for the current view (sets count CU units = AC units in the combined view). */
+  /** Total qty change over the period for the current view (sets count CU units in the combined view). */
   function qtyTotal() { return items_().reduce((a, p) => a + qtyDelta(p, effective(p).ch), 0); }
   function updateTotals() {
-    const t = qtyTotal(), count = state.monthEnd - state.monthStart + 1;
-    const unit = state.mode === SPLIT ? ' units (CU and CS counted separately)' : ' units';
-    $('kpiChangedCap').textContent = 'Δ qty ' + dint(t) + unit + ' · ' + count + (count === 1 ? ' month' : ' months');
+    const n = items.filter(isItemChanged).length;
+    const el = $('changedCount');
+    el.textContent = n ? n + ' changed' : '';
+    el.title = n ? 'Δ qty ' + dint(qtyTotal()) + (state.mode === SPLIT ? ' units (CU and CS counted separately)' : ' units') + ' in the period' : '';
   }
   $('retryPreview').addEventListener('click', () => { ++seq; preview(); });
   function renderAll() { buildTable(); renderPeriod(); rows.forEach(renderRow); applyFilter(); }
 
-  // ---------- Simulasi dengan rekomendasi ----------
-  // Model diurutkan dari potensi kenaikan OP bila skenario uji diterapkan (dibanding tanpa perubahan).
-  // Qty dan harga di tabel ini adalah input simulasi yang sama dengan tabel biasa, jadi user bebas mengisi angka apa pun.
-  // OP dihitung per baris data, sehingga potensi & hasil tiap model tidak bergantung pada model lain: urutan tidak
-  // berubah saat user mengetik.
+  // ---------- Ranked mode ----------
+  // Models are sorted by the OP gain if the test scenario is applied (vs no change). Qty and price in this grid are
+  // the same simulation inputs as in the manual grid. OP is calculated per data row, so the gain of one model does
+  // not depend on the others and the order stays put while the user types.
   const recQty = $('recQty'), recPrice = $('recPrice');
-  const ALL = 100000;   // semua model ditampilkan, terurut dari yang paling profit
-  let recTimer = null, recSeq = 0, recItems = [], recStale = true;
+  const ALL = 100000;
+  let recTimer = null, recSeq = 0, recItems = [];
   const ownTimers = new Map(), ownSeq = new Map();
-  const K = k => k.toUpperCase();
   const recOn = () => state.sim === 'rekomendasi';
   const recStatus = msg => { $('recStatus').textContent = msg; };
   const noProducts = () => ({ ...payload(), products: {} });
   const itemByKey = key => items.find(i => K(i.k) === K(key)) || unitByCode.get(K(key));
   function scenario() {
-    const q = parseFloat(recQty.value), p = parseFloat(recPrice.value);
+    const q = readNum(recQty, 'q'), p = readNum(recPrice, 'p');
     const dQty = isFinite(q) ? Math.round(q) : 0, dPricePct = isFinite(p) ? p : 0;
     return { dQty, dPrice: dPricePct / 100, invalid: dPricePct <= -100, empty: !dQty && !dPricePct };
   }
-  const scenarioLabel = sc => [sc.dQty ? dint(sc.dQty) + ' units/month' : '', sc.dPrice ? (sc.dPrice > 0 ? '+' : '') + nf1.format(sc.dPrice * 100) + '% sales price' : ''].filter(Boolean).join(' & ');
+  const scenarioLabel = sc => [sc.dQty ? dint(sc.dQty) + ' units' : '', sc.dPrice ? (sc.dPrice > 0 ? '+' : '') + neg(nf1.format(sc.dPrice * 100)) + '% price' : ''].filter(Boolean).join(', ');
 
   function setSim(mode) {
     if (invalidInputs().length) { invalidInputs()[0].focus(); return; }
+    closeMonths(false);
     state.sim = mode === 'rekomendasi' ? 'rekomendasi' : 'manual';
     const on = recOn();
-    document.querySelectorAll('[data-sim]').forEach(b => {
-      const active = b.dataset.sim === state.sim;
-      b.classList.toggle('active', active); b.setAttribute('aria-pressed', String(active));
-    });
+    document.querySelectorAll('[data-sim]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sim === state.sim)));
     $('recPanel').classList.toggle('hidden', !on);
     $('recWrap').classList.toggle('hidden', !on);
-    $('recFoot').classList.toggle('hidden', !on);
+    $('recStatus').classList.toggle('hidden', !on);
     $('manualWrap').classList.toggle('hidden', on);
     if (on) {
-      if (scenario().empty) recQty.value = '10';   // skenario awal supaya urutan langsung tampil
+      if (scenario().empty) recQty.value = '+10';   // a starting scenario so the order shows right away
       scheduleRank(0);
     } else {
       rows.forEach(renderRow); applyFilter();
@@ -638,13 +774,13 @@
     ++recSeq;
     $('retryRank').classList.add('hidden');
     $('recWrap').classList.remove('loading');
-    if (!recOn()) { recStale = true; return; }
+    if (!recOn()) return;
     const sc = scenario();
     recPrice.setAttribute('aria-invalid', String(sc.invalid));
     setSign(recQty, sc.dQty); setSign(recPrice, sc.dPrice);
     if (sc.invalid || sc.empty) {
-      recItems = []; $('recBody').innerHTML = ''; $('recBest')?.classList.add('hidden');
-      recStatus(sc.invalid ? 'The price scenario must be greater than -100%.' : 'Enter a test scenario (qty or price) to rank models.');
+      recItems = []; $('recBody').innerHTML = '';
+      recStatus(sc.invalid ? 'The test price must be above −100%.' : 'Enter a test qty or price to rank models.');
       return;
     }
     recTimer = setTimeout(rank, delay);
@@ -652,10 +788,9 @@
   async function rank() {
     const sc = scenario(); if (sc.empty || sc.invalid) return;
     const my = recSeq;
-    recStale = false;
     recStatus('Ranking models…');
     $('recWrap').classList.add('loading');
-    // Filter tabel (cari, unit, series, customer, region) juga membatasi kandidat.
+    // The filters (search and facets) also limit the candidates.
     const filtered = filterActive() ? items.filter(p => matches(p)).map(p => p.k) : null;
     if (filtered && filtered.length === 0) { recItems = []; renderRank({ total: 0, positive: 0, items: [] }, sc); $('recWrap').classList.remove('loading'); return; }
     try {
@@ -669,59 +804,41 @@
     } catch (e) {
       if (my !== recSeq) return;
       recStatus('Ranking failed: ' + e.message);
-      $('recBest')?.classList.add('hidden');
       $('retryRank').classList.remove('hidden');
     } finally {
       if (my === recSeq) $('recWrap').classList.remove('loading');
     }
   }
   function renderRank(r, sc) {
-    $('recPotHead').firstChild.textContent = 'Potential ' + (scenarioLabel(sc) || 'scenario');
+    $('recPotHead').textContent = 'OP gain, ' + (scenarioLabel(sc) || 'scenario');
+    const max = Math.max(1e-9, ...r.items.map(x => Math.abs(x.dOp)));
     $('recBody').innerHTML = r.items.map((x, i) => {
       const item = itemByKey(x.key);
       if (!item) return '';
+      const w = Math.max(2, Math.abs(x.dOp) / max * 100).toFixed(1);
       return `
-      <tr data-key="${esc(x.key)}" class="${i === 0 && x.dOp > 0.05 ? 'is-best' : ''}">
-        <td class="num muted">${i + 1}</td>
-        <td class="nowrap"><div class="cell-main">${esc(item.k)} <span class="tag ${item.kind === 'model' ? '' : 'tag-set'}">${item.tag}</span><span class="sr-only row-status"></span></div>
-            <div class="cell-sub">${esc(item.sub)}</div><div class="row-note" data-c="note"></div></td>
-        <td class="num bl" data-c="qty"></td>
-        <td class="num nowrap editable-col"><span class="qty-cell">${signInput('q', 'monthly qty change ' + esc(item.k), false)}<button type="button" class="month-btn" data-months title="Different qty per month (opens in Manual)" aria-label="Per-month qty for ${esc(item.k)}">${ICON.calendar}</button></span></td>
-        <td class="num bl" data-c="price"></td>
-        <td class="num nowrap editable-col">${signInput('p', 'price change ' + esc(item.k) + ', percent', true)}</td>
-        <td class="num bl"><b class="${toneCls(x.dOp)}">${dmn(x.dOp)}</b><div class="cell-sub">OP ${mn(x.opNow)} → ${mn(x.opAfter)}</div></td>
+      <tr data-key="${esc(x.key)}">
+        <td class="num col-rank">${i + 1}</td>
+        ${modelCell(item)}
+        <td class="col-series">${esc(item.s)}</td>
+        <td class="col-gain" title="OP ${mn(x.opNow)} → ${mn(x.opAfter)}"><span class="gain"><span class="gain-track"><span class="gain-bar ${x.dOp < -0.05 ? 'neg' : x.dOp > 0.05 ? 'pos' : 'flat'}" style="width:${w}%"></span></span><b class="${toneCls(x.dOp)}">${dmn(x.dOp)}</b></span></td>
         <td class="num" data-c="own"><span class="muted">–</span></td>
-        <td class="reset-col"><button class="btn btn-ghost btn-sm btn-icon" type="button" data-reset title="Reset ${esc(item.k)}" aria-label="Reset ${esc(item.k)}">${ICON.reset}</button></td>
+        <td class="num" data-c="qty"></td>
+        <td class="num col-edit">${editInput('q', 'Monthly qty change ' + esc(item.k))}</td>
+        <td class="num col-edit">${editInput('p', 'Price change ' + esc(item.k) + ', percent')}</td>
+        ${actCell(item)}
       </tr>`;
-    }).join('') || '<tr class="empty-row"><td colspan="9">No models match the filter.</td></tr>';
+    }).join('') || '<tr class="empty-row"><td colspan="9">No models match the filters.</td></tr>';
     $('recBody').querySelectorAll('tr[data-key]').forEach(tr => { renderRankRow(tr); ownDelta(tr.dataset.key, 0); });
-    recStatus(`${nf0.format(r.total)} ${state.mode === SPLIT ? 'units/models' : 'models'} ranked from most to least profitable · ${nf0.format(r.positive)} could increase profit.`);
+    recStatus(`${nf0.format(r.positive)} of ${nf0.format(r.total)} could raise profit`);
   }
-  /** Isi sel & input satu baris dari state (sama seperti tabel biasa). */
+  /** Fill the cells and inputs of one ranked row from the state (same as the manual grid). */
   function renderRankRow(tr) {
     const item = itemByKey(tr.dataset.key); if (!item) return;
-    const eff = effective(item), ch = eff.ch;
-    const qty = sumPeriod(item.q), price = avgPrice(item);
-    tr.querySelector('[data-c=qty]').textContent = nf0.format(qty);
-    tr.querySelector('[data-c=price]').textContent = price ? nf0.format(price) : '–';
-    const qi = tr.querySelector('[data-in=q]'), pi = tr.querySelector('[data-in=p]');
-    if (document.activeElement !== qi && qi.getAttribute('aria-invalid') !== 'true') qi.value = eff.mixed || hasMonths(ch) || !ch.dQty ? '' : ch.dQty;
-    if (document.activeElement !== pi && pi.getAttribute('aria-invalid') !== 'true') pi.value = eff.mixed || !ch.dPrice ? '' : +(ch.dPrice * 100).toFixed(4);
-    const monthly = hasMonths(ch) && !eff.mixed;
-    qi.placeholder = pi.placeholder = eff.mixed ? 'per unit' : '±0';
-    if (monthly) qi.placeholder = 'Σ ' + dint(qtyDelta(item, ch));
-    qi.title = monthly ? 'Varies by month · total ' + dint(qtyDelta(item, ch)) + ' units in the period' : '';
-    qi.classList.toggle('changed', (!!ch.dQty || monthly) && !eff.mixed); pi.classList.toggle('changed', !!ch.dPrice && !eff.mixed);
-    setSign(qi, eff.mixed ? 0 : monthly ? qtyDelta(item, ch) : ch.dQty); setSign(pi, eff.mixed ? 0 : ch.dPrice);
-    const mb = tr.querySelector('[data-months]');
-    mb.classList.toggle('on', monthly); mb.disabled = !!eff.mixed;
-    tr.querySelector('[data-c=note]').textContent = eff.mixed ? 'CU & CS set differently (see per-unit view)' : eff.inherited ? 'Follows the change of set ' + item.set : '';
-    const isChanged = !!(eff.mixed || hasAny(eff.own) || eff.inherited);
-    tr.classList.toggle('is-changed', isChanged);
-    tr.querySelector('.row-status').textContent = isChanged ? ', changed' : '';
-    tr.querySelector('[data-reset]').disabled = !(eff.own || eff.mixed || tr.querySelector('[aria-invalid="true"]'));
+    tr.querySelector('[data-c=qty]').textContent = nf0.format(sumPeriod(item.q));
+    renderInputs(tr, item, effective(item));
   }
-  /** Δ OP dari angka yang diisi user untuk model ini (dibanding tanpa perubahan). */
+  /** Δ OP from the numbers the user entered for this model (vs no change). */
   function ownDelta(key, delay = 350) {
     clearTimeout(ownTimers.get(K(key)));
     const my = (ownSeq.get(K(key)) || 0) + 1; ownSeq.set(K(key), my);
@@ -731,7 +848,7 @@
     const eff = effective(item);
     if (eff.mixed) { if (cell()) cell().innerHTML = '<span class="muted">per unit</span>'; return; }
     const v = eff.ch;
-    if (hasMonths(v)) { if (cell()) cell().innerHTML = `<span class="muted" title="Δ OP per model is shown after the preview">Σ ${dint(qtyDelta(item, v))} units</span>`; return; }
+    if (hasMonths(v)) { if (cell()) cell().innerHTML = `<span class="muted" title="Varies by month">Σ ${dint(qtyDelta(item, v))} units</span>`; return; }
     if (!v.dQty && !v.dPrice) { if (cell()) cell().innerHTML = '<span class="muted">–</span>'; return; }
     if (v.dPrice <= -1) return;
     const request = { input: noProducts(), dQty: v.dQty, dPrice: v.dPrice, keys: [item.k], top: 1 };
@@ -744,105 +861,101 @@
         if (!res.ok) throw new Error(r.error || ('HTTP ' + res.status));
         if (ownSeq.get(K(key)) !== my || !cell()) return;
         const x = r.items[0];
-        cell().innerHTML = x ? `<b class="${toneCls(x.dOp)}">${dmn(x.dOp)}</b><div class="cell-sub">OP ${mn(x.opNow)} → ${mn(x.opAfter)}</div>` : '<span class="muted">–</span>';
+        cell().innerHTML = x ? `<b class="${toneCls(x.dOp)}" title="OP ${mn(x.opNow)} → ${mn(x.opAfter)}">${dmn(x.dOp)}</b>` : '<span class="muted">–</span>';
       } catch (e) {
-        if (ownSeq.get(K(key)) === my && cell()) cell().innerHTML = '<span class="tone-down small">failed</span>';
+        if (ownSeq.get(K(key)) === my && cell()) cell().innerHTML = '<span class="tone-down">failed</span>';
       } finally {
         if (ownSeq.get(K(key)) === my) cell()?.classList.remove('loading');
       }
     }, delay));
   }
   const rowOfRank = key => Array.from($('recBody').querySelectorAll('tr[data-key]')).find(tr => K(tr.dataset.key) === K(key));
-  const syncManualRow = item => { const tr = rows.find(r => items[+r.dataset.idx] === item); if (tr) renderRow(tr); };
+  const syncManualRow = item => { const tr = rows.find(r => K(items[+r.dataset.idx].k) === K(item.k)); if (tr) renderRow(tr); };
+  const syncRankRow = item => { if (!recOn()) return; const tr = rowOfRank(item.k); if (tr) { renderRankRow(tr); ownDelta(item.k); } };
 
   $('recBody').addEventListener('input', e => {
     const tr = e.target.closest('tr[data-key]'); if (!tr || !e.target.dataset.in) return;
     const item = itemByKey(tr.dataset.key); if (!item) return;
-    const v = parseFloat(e.target.value);
-    if (!validateNumber(e.target, e.target.dataset.in)) return;
-    if (e.target.dataset.in === 'q') setChange(item, 'dQty', isFinite(v) ? Math.round(v) : 0);
-    if (e.target.dataset.in === 'p') setChange(item, 'dPrice', isFinite(v) && v > -100 ? v / 100 : 0);
-    renderRankRow(tr);
-    syncManualRow(item);
-    changed(false);
-    ownDelta(item.k);
+    onCellInput(e, item, () => { renderRankRow(tr); syncManualRow(item); ownDelta(item.k); });
   });
-  /** Per-month qty is edited in the manual table: switch there and open the month row of this model. */
-  function openMonthsInManual(key) {
-    setSim('manual');
-    requestAnimationFrame(() => {
-      let tr = rows.find(r => K(items[+r.dataset.idx].k) === K(key));
-      if (tr && tr.classList.contains('hidden')) {
-        const q = $('fq'); if (q) { q.value = key; q.dispatchEvent(new Event('input', { bubbles: true })); }
-        tr = rows.find(r => K(items[+r.dataset.idx].k) === K(key));
-      }
-      if (!tr) return;
-      if (!expanded.has(items[+tr.dataset.idx].k)) toggleMonths(tr);
-      tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    });
-  }
   $('recBody').addEventListener('click', e => {
     const mbtn = e.target.closest('[data-months]');
-    if (mbtn) { openMonthsInManual(mbtn.closest('tr[data-key]').dataset.key); return; }
-    const sign = e.target.closest('[data-sign]');
-    if (sign) {
-      const input = sign.parentElement.querySelector('input');
-      const v = parseFloat(input.value);
-      if (isFinite(v) && v !== 0) { input.value = String(-v); input.dispatchEvent(new Event('input', { bubbles: true })); }
-      input.focus();
-      return;
-    }
+    if (mbtn) { toggleMonths(itemByKey(mbtn.closest('tr[data-key]').dataset.key), mbtn); return; }
     const btn = e.target.closest('[data-reset]'); if (!btn) return;
     const tr = btn.closest('tr[data-key]'), item = itemByKey(tr.dataset.key);
     clearInputErrors(tr); resetItem(item); renderRankRow(tr); syncManualRow(item); changed(false); ownDelta(item.k, 0);
   });
-  document.querySelectorAll('[data-sign-for]').forEach(b => b.addEventListener('click', () => {
-    const input = $(b.dataset.signFor), v = parseFloat(input.value);
-    if (isFinite(v) && v !== 0) input.value = String(-v);
-    input.focus(); scheduleRank();
-  }));
   [recQty, recPrice].forEach(el => el.addEventListener('input', () => scheduleRank()));
   $('retryRank').addEventListener('click', () => scheduleRank(0));
 
-  // ---------- Period & FX card can be minimised (remembered per browser) ----------
-  /** Collapsed card: the subtitle shows the current period and FX so nothing is hidden. */
-  function updatePeriodSub() {
-    const sec = $('periodSection'), sub = $('periodSub'); if (!sec || !sub) return;
-    sub.classList.toggle('hidden', !sec.classList.contains('collapsed'));
-    if (!sec.classList.contains('collapsed')) { sub.textContent = ''; return; }
-    const ms = $('monthStart'), me = $('monthEnd');
-    const fx = parseFloat($('fxGlobal').value);
-    const custom = Object.values(state.fxMonth || {}).filter(v => v).length;
-    const n = Math.max(1, +me.value - +ms.value + 1);
-    sub.textContent = `${ms.options[ms.selectedIndex].text}–${me.options[me.selectedIndex].text} (${n} ${n === 1 ? 'month' : 'months'}) · ${isFinite(fx) && fx > 0 ? 'rate ' + nf0.format(fx) : 'base rate'}${custom ? ' · ' + custom + ' month FX' : ''}`;
-  }
-  function setPeriodCollapsed(on) {
-    const sec = $('periodSection'), btn = $('togglePeriod'); if (!sec || !btn) return;
-    sec.classList.toggle('collapsed', on);
-    btn.setAttribute('aria-expanded', String(!on));
-    btn.setAttribute('aria-label', on ? 'Expand Period & exchange rate' : 'Minimize Period & exchange rate');
-    btn.title = on ? 'Expand' : 'Minimize';
-    updatePeriodSub();
-  }
-  $('togglePeriod')?.addEventListener('click', () => {
-    const on = !$('periodSection').classList.contains('collapsed');
-    setPeriodCollapsed(on);
-    try { localStorage.setItem('op.periodCollapsed', on ? '1' : '0'); } catch (e) { }
-  });
-  $('periodSection')?.addEventListener('change', updatePeriodSub);
-  $('periodSection')?.addEventListener('input', updatePeriodSub);
-  try { if (localStorage.getItem('op.periodCollapsed') === '1') setPeriodCollapsed(true); } catch (e) { }
+  // Leaving a grid input rewrites it in the display format ("120" becomes "+120", "2.5" becomes "+2,5").
+  const normalize = e => {
+    const t = e.target;
+    if (!(t instanceof HTMLInputElement) || t.getAttribute('aria-invalid') === 'true') return;
+    setTimeout(() => {
+      const tr = t.closest('tr');
+      if (tr?.dataset.idx !== undefined) renderRow(tr);
+      else if (tr?.dataset.key) renderRankRow(tr);
+      else if (t.dataset.m !== undefined) renderMonthPop();
+      else if (t === recQty || t === recPrice) {
+        const sc = scenario();
+        if (t === recQty) recQty.value = sc.dQty ? fmtQ(sc.dQty) : '';
+        if (t === recPrice && !sc.invalid) recPrice.value = sc.dPrice ? fmtP(+(sc.dPrice * 100).toFixed(4)) : '';
+      }
+    }, 0);
+  };
+  $('editor').addEventListener('focusout', normalize);
+  pop.addEventListener('focusout', normalize);
 
-  // ---------- Generate ----------
+  // ---------- Scenario name (pencil): used as the default name when saving ----------
+  const nameEl = $('scenarioName'), nameInput = $('scenarioInput'), renameBtn = $('renameScenario'), defaultName = nameEl.textContent;
+  const showName = () => { nameEl.textContent = state.name || defaultName; };
+  renameBtn.addEventListener('click', () => {
+    nameInput.value = state.name || ''; nameInput.placeholder = defaultName;
+    nameEl.hidden = true; renameBtn.hidden = true; nameInput.hidden = false; nameInput.focus(); nameInput.select();
+  });
+  const endRename = save => {
+    if (nameInput.hidden) return;
+    if (save) { state.name = nameInput.value.trim().slice(0, 120) || null; saveDraft(); }
+    nameInput.hidden = true; nameEl.hidden = false; renameBtn.hidden = false; showName();
+    renameBtn.focus();
+  };
+  nameInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); endRename(true); }
+    if (e.key === 'Escape') { e.preventDefault(); endRename(false); }
+  });
+  nameInput.addEventListener('blur', () => endRename(true));
+  showName();
+
+  // ---------- Filter pane on narrow screens ----------
+  const setPane = open => {
+    document.body.classList.toggle('pane-open', open);
+    $('toggleFilters').setAttribute('aria-expanded', String(open));
+    $('paneScrim').hidden = !open;
+    if (open) fq.focus();
+  };
+  $('toggleFilters').addEventListener('click', () => setPane(!document.body.classList.contains('pane-open')));
+  $('paneScrim').addEventListener('click', () => setPane(false));
+  $('filters').addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('pane-open')) { setPane(false); $('toggleFilters').focus(); } });
+
+  // ---------- Save and compare ----------
   const dlg = $('genDialog');
   let saving = false;
+  function genFacts() {
+    const n = changedCount();
+    const facts = [['Period', periodText()], ['Exchange rate', $('rateLabel').textContent], ['Models changed', nf0.format(n)]];
+    if (lastResult) facts.push(['Operating profit', mn(lastResult.base.op) + ' → ' + mn(lastResult.sim.op)]);
+    $('genFacts').innerHTML = facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+  }
   $('btnGenerate').addEventListener('click', () => {
     if (calculationState !== 'ready' || invalidInputs().length) return;
-    $('genError').classList.add('hidden'); dlg.showModal(); $('genName').focus();
+    $('genError').classList.add('hidden'); genFacts();
+    if (state.name && !$('genName').value) $('genName').value = state.name;
+    dlg.showModal(); $('genName').focus();
   });
   dlg.addEventListener('cancel', e => { if (saving) e.preventDefault(); });
   dlg.addEventListener('close', () => $('btnGenerate').focus());
-  $('genCancel').addEventListener('click', () => { if (!saving) dlg.close(); });
+  ['genCancel', 'genX'].forEach(id => $(id).addEventListener('click', () => { if (!saving) dlg.close(); }));
   $('genForm').addEventListener('submit', async e => {
     e.preventDefault();
     if (saving) return;
@@ -851,13 +964,13 @@
       $('genError').classList.remove('hidden'); return;
     }
     saving = true;
-    const btn = $('genSubmit'), label = btn.innerHTML; btn.disabled = true; btn.textContent = 'Saving simulation…';
+    const btn = $('genSubmit'), label = btn.innerHTML; btn.disabled = true; btn.textContent = 'Saving…';
     $('genCancel').disabled = true; $('genForm').setAttribute('aria-busy', 'true');
     try {
       const res = await post(data.urls.generate, { input: payload(), name: $('genName').value, notes: $('genNotes').value });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error || (res.status === 401 ? 'Your session has expired. Reload the page and sign in again.' : 'HTTP ' + res.status));
-      if (!data.initial) { try { localStorage.removeItem(draftKey); } catch {} }
+      if (!data.initial) { try { localStorage.removeItem(draftKey); } catch { } }
       location.href = r.url;
     } catch (err) {
       $('genError').textContent = err.message; $('genError').classList.remove('hidden');
@@ -868,7 +981,6 @@
 
   if (state.mode === SPLIT) toSplit(); else toCombined();
   renderAll();
-  if ($('monthDetails')) $('monthDetails').open = state.fxMonth.some(v => v > 0);
   changed(false);
   setSim(state.sim);
 })();

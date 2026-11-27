@@ -3,22 +3,21 @@
     ViewData["Title"] = "Sign in";
     Layout = "_AuthLayout";
 }
-<span class="lock" aria-hidden="true">@Icons.Get("lock", 18)</span>
-<div class="card-intro"><h2>Sign in</h2><p>Use the account created by your administrator.</p></div>
+<h1 class="auth-title">Sign in</h1>
 <form class="auth-form" method="post" action="~/masuk">
     @Html.AntiForgeryToken()
     <input type="hidden" name="ReturnUrl" value="@Model.ReturnUrl" />
     @if (Model.Error is not null)
     {
-        <div class="alert alert-err" role="alert">@Icons.Get("triangle-alert", 16)<span>@Model.Error</span></div>
+        <div class="inline-alert inline-alert-err" role="alert">@Icons.Get("circle-alert", 16)<span>@Model.Error</span></div>
     }
-    <label class="field">Username
-        <input class="input" name="UserName" value="@Model.UserName" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
+    <label class="field"><span class="field-label">Username</span>
+        <input class="input" name="UserName" value="@Model.UserName" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus aria-invalid="@(Model.Error is null ? null : "true")" />
     </label>
-    <label class="field">Password
-        <input class="input" name="Password" type="password" autocomplete="current-password" required />
+    <label class="field"><span class="field-label">Password</span>
+        <input class="input" name="Password" type="password" autocomplete="current-password" required aria-invalid="@(Model.Error is null ? null : "true")" />
     </label>
-    <label class="check"><input type="checkbox" name="Remember" value="true" checked="@Model.Remember" /> Keep me signed in on this device (7 days)</label>
+    <label class="check"><input type="checkbox" name="Remember" value="true" checked="@Model.Remember" /> Keep me signed in for 7 days</label>
     <button class="btn btn-primary btn-block" type="submit" data-busy-label="Signing in…">Sign in</button>
 </form>
-<div class="auth-help">@Icons.Get("shield", 14) <span>Forgot your password? Ask an administrator to reset it.</span></div>
+<p class="auth-help">Forgot your password? Ask an administrator to reset it.</p>

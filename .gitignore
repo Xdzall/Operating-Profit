@@ -22,3 +22,8 @@ appsettings.Development.json
 
 # Publish profiles (may contain credentials)
 Properties/PublishProfiles/*.pubxml
+
+# Locally installed AI agent skills (npx skills add)
+.agents/
+.claude/skills/
+skills-lock.json

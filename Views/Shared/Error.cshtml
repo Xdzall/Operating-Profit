@@ -1,25 +1,27 @@
 ﻿@{
     var code = ViewData["Code"] as int? ?? 500;
-    var (title, subtitle, heading) = code switch
+    var (title, text, icon) = code switch
     {
-        404 => ("Page not found", "The address you opened does not exist.", "404 · Not found"),
-        403 => ("Access denied", "Your account does not have access to this page.", "403 · Access denied"),
-        401 => ("Session expired", "Sign in again to continue.", "401 · Session expired"),
-        413 => ("File too large", "Choose at most two Excel files of up to 60 MB each.", "413 · File too large"),
-        _ => ("Something went wrong", "The request could not be processed. Try again or contact the app administrator.", $"{code} · Server error")
+        404 => ("Page not found", "The address you opened does not exist. Check the link or go back to the simulation.", "file-question"),
+        403 => ("No access", "Your account cannot open this page. Ask an administrator if you need it.", "lock"),
+        401 => ("Session expired", "Sign in again to continue.", "clock"),
+        413 => ("File too large", "Choose at most two Excel files of up to 60 MB each.", "file-x"),
+        _ => ("Something went wrong", "The request could not be completed. Try again; if it keeps failing, contact the app administrator.", "triangle-alert")
     };
     ViewData["Title"] = title;
-    ViewData["Subtitle"] = subtitle;
     ViewData["Nav"] = "error";
 }
-<div class="card empty error-card">
-    @Icons.Get(code == 404 ? "search" : code == 403 ? "shield" : "triangle-alert", 32)
-    <h2>@heading</h2>
-    <p>@(code == 403 ? "Ask an administrator if you need this access." : "Go back to the main page to continue simulating.")</p>
-    <div class="row error-actions">
-        @if (code == 401) { <a class="btn btn-primary" href="~/masuk">Sign in again</a> }
-        else if (code == 413) { <a class="btn btn-primary" href="~/data">Choose another file</a> }
-        else { <a class="btn btn-primary" href="~/">Go to simulation</a> }
-        <a class="btn btn-outline" href="~/data">Base data</a>
-    </div>
+<div class="center-stage">
+    <section class="state-block">
+        <span class="state-icon">@Icons.Get(icon, 22)</span>
+        <h1 class="state-title">@title</h1>
+        <p class="state-text">@text</p>
+        <p class="state-code">Error @code</p>
+        <div class="state-actions">
+            @if (code == 401) { <a class="btn btn-primary" href="~/masuk">Sign in again</a> }
+            else if (code == 413) { <a class="btn btn-primary" href="~/data?upload=1">Choose another file</a> }
+            else { <a class="btn btn-primary" href="~/simulasi">Go to simulation</a> }
+            @if (code is 500 or >= 501) { <button class="btn btn-secondary" type="button" data-reload>Try again</button> }
+        </div>
+    </section>
 </div>

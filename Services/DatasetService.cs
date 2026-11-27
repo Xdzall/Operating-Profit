@@ -144,6 +144,10 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
     public Task<List<Dataset>> ListAsync(CancellationToken ct = default) =>
         db.Datasets.AsNoTracking().Include(d => d.Issues).OrderByDescending(d => d.UploadedAt).ToListAsync(ct);
 
+    public Task<Dictionary<int, double>> AverageFxAsync(CancellationToken ct = default) =>
+        db.DatasetMonths.AsNoTracking().GroupBy(m => m.DatasetId)
+            .Select(g => new { g.Key, Avg = g.Average(m => m.FxBase) }).ToDictionaryAsync(x => x.Key, x => x.Avg, ct);
+
     public Task<List<DatasetMonth>> MonthsAsync(int datasetId, CancellationToken ct = default) =>
         db.DatasetMonths.AsNoTracking().Where(m => m.DatasetId == datasetId).OrderBy(m => m.MonthNo).ToListAsync(ct);
 

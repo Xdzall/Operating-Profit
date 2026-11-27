@@ -5,7 +5,14 @@ namespace OperatingProfit.Web.Services;
 /// <summary>Indonesian-style numbers (dot thousands, comma decimals), English month names and dates for the FY (Apr–Mar).</summary>
 public static class Fmt
 {
-    private static readonly CultureInfo Id = new("id-ID");
+    // Negative numbers use the typographic minus sign (U+2212), as in the client-side formatting.
+    private static readonly CultureInfo Id = CreateId();
+    private static CultureInfo CreateId()
+    {
+        var c = (CultureInfo)new CultureInfo("id-ID").Clone();
+        c.NumberFormat.NegativeSign = "−";
+        return CultureInfo.ReadOnly(c);
+    }
     private static readonly CultureInfo En = new("en-GB");
     public static readonly string[] Months = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
 

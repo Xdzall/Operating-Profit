@@ -20,9 +20,6 @@ public static class Icons
     private static readonly Lazy<IReadOnlyDictionary<string, string>> Bodies = new(Load);
     private static readonly ConcurrentDictionary<(string Name, int Size, string? Cls), IHtmlContent> Cache = new();
 
-    /// <summary>True when <paramref name="name"/> is a Lucide icon name.</summary>
-    public static bool Exists(string name) => Bodies.Value.ContainsKey(name);
-
     public static IHtmlContent Get(string name, int size = 18, string? cls = null) =>
         Cache.GetOrAdd((name, size, cls), key => new HtmlString(Render(key.Name, key.Size, key.Cls)));
 

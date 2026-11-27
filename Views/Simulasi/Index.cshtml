@@ -1,30 +1,25 @@
 @model EditorViewModel
 @using System.Text.Json
 @{
-    ViewData["Title"] = "Profit simulation"; ViewData["PageIcon"] = "sliders-horizontal";
-    ViewData["Subtitle"] = "Change the exchange rate, sales qty and sales price, then see the impact on operating profit.";
+    ViewData["Title"] = "Simulation";
     ViewData["Nav"] = "editor";
     var d = Model.Data;
-    if (d is not null && d.FxBase.Count > 0) ViewData["TopbarFx"] = "Base exchange rate · " + Fmt.Int(d.FxBase.Values.Average());
 }
 
 @if (d is null)
 {
-    <div class="card empty">
-        @Icons.Get("upload", 34)
-        <h2>No base data yet</h2>
-        <p>Upload an MP Maps Source file to start calculating profit.</p>
-        <a class="btn btn-primary" href="~/data">@Icons.Get("upload", 16) Upload base data</a>
+    <div class="center-stage">
+        <section class="state-block">
+            <span class="state-icon">@Icons.Get("database", 22)</span>
+            <h1 class="state-title">No base data yet</h1>
+            <p class="state-text">Upload an MP Maps Source file to start simulating operating profit.</p>
+            <div class="state-actions"><a class="btn btn-primary" href="~/data?upload=1">@Icons.Get("upload", 16) Upload MP Maps</a></div>
+        </section>
     </div>
     return;
 }
-
-@section PageActions {
-    <button class="btn btn-outline" type="button" id="btnResetAll">@Icons.Get("rotate-ccw", 16) Reset all</button>
-    <button class="btn btn-primary" type="button" id="btnGenerate" aria-describedby="needModel" disabled>@Icons.Get("save", 16) Save & compare</button>
-}
-
 @{
+    ViewData["PageClass"] = "page-app";
     var payload = new
     {
         datasetId = d.Dataset.Id,
@@ -44,232 +39,228 @@
         },
         fromRun = Model.FromRun is null ? null : new { id = Model.FromRun.Id, name = Model.FromRun.Name }
     };
-    var series = d.Products.Select(p => p.Series).Distinct().OrderBy(x => x).ToList();
-    var customers = d.Products.Select(p => p.Customer).Distinct().OrderBy(x => x).ToList();
-    var regions = d.Products.Select(p => p.Region).Distinct().OrderBy(x => x).ToList();
 }
 
-@if (Model.FromRun is not null)
-{
-    <div class="alert alert-info">@Icons.Get("history", 16)
-        <span>Continuing <b>@Model.FromRun.Name</b>. The result will be saved as a new simulation.</span>
-    </div>
-}
+<div class="sim" id="editor">
+    <div class="cmdbar" role="toolbar" aria-label="Simulation settings">
+        <button class="icon-btn pane-toggle" type="button" id="toggleFilters" aria-controls="filters" aria-expanded="false" aria-label="Show filters" title="Filters">@Icons.Get("list-filter", 16)</button>
+        <div class="scenario">
+            <span class="scenario-name" id="scenarioName">@(Model.FromRun is null ? "Untitled scenario" : Model.FromRun.Name)</span>
+            <input class="input sm scenario-input" id="scenarioInput" maxlength="120" aria-label="Scenario name" hidden />
+            @if (Model.FromRun is not null) { <span class="tag" title="Saving creates a new log; log #@Model.FromRun.Number stays as it is">From log @Model.FromRun.Number</span> }
+            <span class="tag tag-warn hidden" id="unsavedTag">Unsaved</span>
+            <button class="icon-btn sm" type="button" id="renameScenario" aria-label="Rename scenario" title="Rename scenario">@Icons.Get("pencil", 16)</button>
+        </div>
+        <span class="cmd-sep" aria-hidden="true"></span>
 
-<div class="compact-result" aria-label="Simulated profit summary">
-    <div><span class="small muted">Operating profit · million IDR</span><strong id="compactOp">–</strong><span class="small muted" id="compactStatus">Waiting for calculation…</span></div>
-    <a class="btn btn-outline btn-sm" href="#summary">Profit bridge</a>
-</div>
-
-<section class="kpi-grid" aria-label="Simulation results">
-    <div class="kpi-card" id="sumBig">
-        <div class="kpi-head"><span class="kpi-label">Operating profit · <span id="sumPeriod">Apr–Mar</span></span><span class="kpi-icon">@Icons.Get("trending-up", 15)</span></div>
-        <div class="kpi-value" id="sumOpSim">–</div>
-        <div class="kpi-foot"><span class="delta tone-flat" id="sumOpDelta" aria-live="polite"></span><span id="sumBaseHint">Million IDR</span></div>
-    </div>
-    <div class="kpi-card">
-        <div class="kpi-head"><span class="kpi-label">Sales amount</span><span class="kpi-icon">@Icons.Get("coins", 15)</span></div>
-        <div class="kpi-value" id="sumSales">–</div>
-        <div class="kpi-foot"><span class="delta tone-flat" id="kpiSalesDelta"></span><span id="kpiSalesCap">Million IDR</span></div>
-    </div>
-    <div class="kpi-card">
-        <div class="kpi-head"><span class="kpi-label">OP %</span><span class="kpi-icon">@Icons.Get("percent", 15)</span></div>
-        <div class="kpi-value" id="sumOpPct">–</div>
-        <div class="kpi-foot"><span class="delta tone-flat" id="kpiMarginDelta"></span><span id="kpiMarginCap">OP ÷ sales amount</span></div>
-    </div>
-    <div class="kpi-card">
-        <div class="kpi-head"><span class="kpi-label">Models changed</span><span class="kpi-icon">@Icons.Get("package-check", 15)</span></div>
-        <div class="kpi-value" id="kpiChanged">0</div>
-        <div class="kpi-foot"><span id="kpiChangedCap">of @d.Products.Count models/sets</span></div>
-    </div>
-</section>
-
-<div class="editor-grid" id="editor">
-    <aside class="editor-side" aria-label="Period and results">
-        <section class="card" id="periodSection">
-            <div class="card-head">
-                <div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("calendar-range", 16)</span>Period & exchange rate</h2><p id="periodSub" class="hidden"></p></div>
-                <span class="pill pill-gray" id="periodCount">12 months</span>
-                <button class="icon-btn card-collapse" type="button" id="togglePeriod" aria-expanded="true" aria-controls="periodBody" aria-label="Minimize Period & exchange rate" title="Minimize">@Icons.Get("chevron-down", 16)</button>
-            </div>
-            <div class="card-body period-body" id="periodBody">
-                <div class="form-grid">
-                    <label class="field">From month
-                        <select class="input" id="monthStart">
-                            @for (var i = 1; i <= 12; i++) { <option value="@i">@Fmt.Month(i)</option> }
-                        </select>
+        <div class="menu" data-menu id="periodMenu">
+            <button class="select-btn" type="button" data-menu-button aria-haspopup="dialog" aria-expanded="false">
+                <span class="select-key">Period</span><span class="select-val" id="periodLabel">Apr – Mar</span>@Icons.Get("chevron-down", 15)
+            </button>
+            <div class="menu-panel period-panel" data-menu-panel role="dialog" aria-label="Simulation period" hidden>
+                <div class="option-list" role="group" aria-label="Period presets">
+                    <button type="button" class="option" data-menu-close data-period="1-12"><span>Full year</span><small>Apr – Mar</small></button>
+                    <button type="button" class="option" data-menu-close data-period="1-6"><span>First half</span><small>Apr – Sep</small></button>
+                    <button type="button" class="option" data-menu-close data-period="7-12"><span>Second half</span><small>Oct – Mar</small></button>
+                    <hr class="menu-sep" />
+                    <button type="button" class="option" data-menu-close data-period="1-3"><span>Quarter 1</span><small>Apr – Jun</small></button>
+                    <button type="button" class="option" data-menu-close data-period="4-6"><span>Quarter 2</span><small>Jul – Sep</small></button>
+                    <button type="button" class="option" data-menu-close data-period="7-9"><span>Quarter 3</span><small>Oct – Dec</small></button>
+                    <button type="button" class="option" data-menu-close data-period="10-12"><span>Quarter 4</span><small>Jan – Mar</small></button>
+                </div>
+                <div class="menu-foot field-row">
+                    <label class="field"><span class="field-label">From</span>
+                        <select class="input" id="monthStart">@for (var i = 1; i <= 12; i++) { <option value="@i">@Fmt.Month(i)</option> }</select>
                     </label>
-                    <label class="field">To month
-                        <select class="input" id="monthEnd">
-                            @for (var i = 1; i <= 12; i++) { <option value="@i" selected="@(i == 12)">@Fmt.Month(i)</option> }
-                        </select>
+                    <label class="field"><span class="field-label">To</span>
+                        <select class="input" id="monthEnd">@for (var i = 1; i <= 12; i++) { <option value="@i" selected="@(i == 12)">@Fmt.Month(i)</option> }</select>
                     </label>
                 </div>
-                <label class="field">Exchange rate (IDR / USD)
-                    <input class="input num" id="fxGlobal" type="number" min="1" step="1" placeholder="Use base rate" inputmode="numeric" aria-label="Exchange rate, IDR per USD" aria-describedby="fxHint inputMessage" />
-                    <span class="field-hint" id="fxHint">Empty = the base exchange rate of each month.</span>
-                </label>
-                <details class="disclosure" id="monthDetails">
-                    <summary>Different exchange rate per month <span class="disclosure-meta" id="customFxCount"></span></summary>
-                    <p class="detail-help">Empty = follows the exchange rate above or the base rate.</p>
-                    <div class="months" id="months"></div>
-                </details>
+            </div>
+        </div>
+
+        <div class="menu" data-menu id="rateMenu">
+            <button class="select-btn" type="button" data-menu-button aria-haspopup="dialog" aria-expanded="false">
+                <span class="select-key">Rate</span><span class="select-val" id="rateLabel">Base per month</span>@Icons.Get("chevron-down", 15)
+            </button>
+            <div class="menu-panel rate-panel" data-menu-panel role="dialog" aria-label="Exchange rate, IDR per USD" hidden>
+                <div class="radio-list" role="radiogroup" aria-label="Exchange rate source">
+                    <label class="radio-opt"><input type="radio" name="fxMode" value="base" /><span><b>Base rate per month</b><small>Uses the rate in the MP Maps file</small></span></label>
+                    <label class="radio-opt"><input type="radio" name="fxMode" value="one" /><span><b>One rate for every month</b><small>Type one IDR / USD rate</small></span></label>
+                    <div class="radio-extra" id="fxOneBox">
+                        <input class="input num" id="fxGlobal" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 16.500" aria-label="Exchange rate for every month, IDR per USD" />
+                    </div>
+                    <label class="radio-opt"><input type="radio" name="fxMode" value="month" /><span><b>Different rate per month</b><small>Leave a month empty to keep its base rate</small></span></label>
+                    <div class="radio-extra" id="fxMonthBox">
+                        <div class="months" id="months"></div>
+                    </div>
+                </div>
+                <div class="menu-foot menu-foot-split">
+                    <button class="btn btn-tertiary" type="button" id="fxClear">Clear all</button>
+                    <span class="menu-note" id="customFxCount"></span>
+                    <button class="btn btn-primary btn-sm" type="button" data-menu-close>Done</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="seg" role="group" aria-label="Simulation method">
+            <button type="button" data-sim="manual" aria-pressed="true">Manual</button>
+            <button type="button" data-sim="rekomendasi" aria-pressed="false">Ranked</button>
+        </div>
+        <div class="seg" role="group" aria-label="CU and CS view">
+            <button type="button" data-mode="gabung" aria-pressed="true" title="CU and CS combined as one set">Per set</button>
+            <button type="button" data-mode="pisah" aria-pressed="false" title="CU and CS changed separately">Per unit</button>
+        </div>
+
+        <div class="rank-by hidden" id="recPanel" role="group" aria-label="Ranking scenario">
+            <span class="rank-key">Rank by</span>
+            <input class="input num sm" id="recQty" type="number" step="1" placeholder="±0" inputmode="numeric" aria-label="Test qty change, units per month" />
+            <span class="rank-unit">units</span>
+            <span class="suffix" data-suffix="%"><input class="input num sm" id="recPrice" type="number" step="any" placeholder="±0" aria-label="Test sales price change, percent" /></span>
+            <span class="rank-unit">price</span>
+        </div>
+
+        <span class="cmd-fill"></span>
+        <div class="menu" data-menu>
+            <button class="icon-btn" type="button" data-menu-button aria-haspopup="dialog" aria-expanded="false" aria-label="How it is calculated" title="How it is calculated">@Icons.Get("circle-help", 16)</button>
+            <div class="menu-panel menu-right help-panel" data-menu-panel role="dialog" aria-label="How it is calculated" hidden>
+                <h2 class="help-title">How it is calculated</h2>
+                <dl class="help-list">
+                    <dt>Δ qty / mo</dt><dd>Added to every month in the period. Use the calendar button for a different qty per month. Qty never drops below 0.</dd>
+                    <dt>Δ price</dt><dd>Percent of the base sales price. Must be above −100%.</dd>
+                    <dt>Per set</dt><dd>A set change applies to both CU and CS. Set qty counts CU units.</dd>
+                    <dt>Per unit</dt><dd>CU and CS change separately. A unit change overrides its set.</dd>
+                    <dt>Values</dt><dd>Money in million IDR, prices in IDR per unit.</dd>
+                </dl>
+            </div>
+        </div>
+        <button class="btn btn-secondary" type="button" id="btnResetAll" title="Reset period, exchange rate, qty and price">@Icons.Get("rotate-ccw", 16) <span class="btn-label">Reset</span></button>
+    </div>
+
+    <div class="sim-body">
+        <aside class="fpane" id="filters" aria-label="Filters">
+            <div class="input-icon">@Icons.Get("search", 15)<input class="input" id="fq" type="search" placeholder="Find a model" aria-label="Find a model or set" autocomplete="off" /></div>
+            <div id="facets"></div>
+            <fieldset class="facet">
+                <legend>Rows</legend>
+                <label class="facet-opt"><input type="checkbox" id="fchanged" /> <span>Changed only</span><span class="facet-n" id="changedFacetCount">0</span></label>
+            </fieldset>
+            <button class="btn btn-tertiary fpane-clear" type="button" id="clearFilters" disabled>@Icons.Get("x", 16) Clear filters</button>
+        </aside>
+        <div class="pane-scrim" id="paneScrim" hidden></div>
+
+        <section class="grid-area" id="productSection" aria-label="Sales qty and price per model">
+            <div class="strip strip-err hidden" id="inputMessage" role="alert"></div>
+            <div class="grid-wrap" id="manualWrap" tabindex="0" role="region" aria-label="Models, qty and price are editable">
+                <table class="grid" id="productTable">
+                    <caption class="sr-only">Base values and simulation changes per model. The Δ qty and Δ price columns are editable.</caption>
+                    <thead>
+                    <tr>
+                        <th class="sortable " data-sort="k" aria-sort="none"><button type="button"><span id="colModel">Model</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
+                        <th class="sortable col-series" data-sort="s" aria-sort="none"><button type="button"><span>Series</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
+                        <th class="sortable col-market" data-sort="r" aria-sort="none"><button type="button"><span>Market</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
+                        <th class="sortable num" data-sort="qty" aria-sort="none"><button type="button"><span>Base qty</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
+                        <th class="num col-edit" title="± units per month">Δ qty / mo</th>
+                        <th class="sortable num" data-sort="qsim" aria-sort="none"><button type="button"><span>Sim. qty</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
+                        <th class="sortable num" data-sort="price" aria-sort="none"><button type="button"><span>Base price</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
+                        <th class="num col-edit" title="± % of the base sales price">Δ price</th>
+                        <th class="sortable num" data-sort="psim" aria-sort="none"><button type="button"><span>Sim. price</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
+                        <th class="sortable num" data-sort="dop" aria-sort="none" title="Change in operating profit, million IDR"><button type="button"><span>Δ OP</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
+                        <th class="col-act"><span class="sr-only">Per-month qty and reset</span></th>
+                    </tr>
+                    </thead>
+                    <tbody id="productBody"></tbody>
+                </table>
+            </div>
+            <div class="grid-wrap hidden" id="recWrap" tabindex="0" role="region" aria-label="Models ranked by profit potential, qty and price are editable">
+                <table class="grid" id="recTable">
+                    <caption class="sr-only">Models ranked by the largest operating profit gain for the test scenario. The Δ qty and Δ price columns are editable.</caption>
+                    <thead>
+                    <tr>
+                        <th class="num col-rank">Rank</th>
+                        <th>Model</th>
+                        <th class="col-series">Series</th>
+                        <th id="recPotHead" title="Δ operating profit if the test scenario is applied to this model, million IDR">OP gain</th>
+                        <th class="num" title="Δ operating profit from the values you entered, million IDR">Your Δ OP</th>
+                        <th class="num">Base qty</th>
+                        <th class="num col-edit" title="± units per month">Δ qty / mo</th>
+                        <th class="num col-edit" title="± % of the base sales price">Δ price</th>
+                        <th class="col-act"><span class="sr-only">Per-month qty and reset</span></th>
+                    </tr>
+                    </thead>
+                    <tbody id="recBody"></tbody>
+                </table>
+            </div>
+            <div class="grid-foot">
+                <span role="status"><b id="filteredCount">0</b> of <span id="totalCount">@d.Products.Count</span> <span id="countLabel">models</span></span>
+                <span class="grid-foot-accent" id="changedCount"></span>
+                <span class="hidden" id="recStatus" role="status"></span>
+                <button class="btn btn-tertiary btn-sm hidden" type="button" id="retryRank">Rank again</button>
+                <span class="strip-inline strip-warn hidden" id="draftStatus" role="status"></span>
+                <span class="grid-foot-fill"></span>
+                <span class="grid-foot-note">Values in million IDR; prices in IDR</span>
             </div>
         </section>
+    </div>
 
-        <section class="card summary-card" id="summary" aria-label="Profit bridge">
-            <div class="card-head">
-                <div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("chart-bar", 16)</span>Profit bridge</h2><p>Simulated vs base · million IDR</p></div>
-                <span class="status"><span class="status-dot" aria-hidden="true"></span><span id="previewStatus" role="status">Live</span></span>
-            </div>
-            <div class="card-body">
-                <div class="alert alert-err hidden" id="inputMessage" role="alert"></div>
-                <div class="bridge" aria-live="polite">
-                    <div class="bridge-row"><div class="bridge-top"><span>Sales qty</span><b id="brVol">–</b></div><div class="bar-track"><div class="bar-fill" id="brVolBar"></div></div></div>
-                    <div class="bridge-row"><div class="bridge-top"><span>Sales price</span><b id="brPrice">–</b></div><div class="bar-track"><div class="bar-fill" id="brPriceBar"></div></div></div>
-                    <div class="bridge-row"><div class="bridge-top"><span>Import charge</span><b id="brImp">–</b></div><div class="bar-track"><div class="bar-fill" id="brImpBar"></div></div></div>
-                    <div class="bridge-row"><div class="bridge-top"><span>Exchange rate</span><b id="brFx">–</b></div><div class="bar-track"><div class="bar-fill" id="brFxBar"></div></div></div>
-                    <div class="kv total"><span>Total OP change</span><b id="brTotal">–</b></div>
+    <footer class="profit-line" id="summary" aria-label="Operating profit result">
+        <div class="pl-op">
+            <span class="pl-key">Operating profit, <span id="plPeriod">Apr – Mar</span></span>
+            <span class="pl-op-row"><strong class="pl-figure" id="plOp">–</strong><span class="pl-chip" id="plDelta" aria-live="polite"></span></span>
+        </div>
+        <span class="pl-sep" aria-hidden="true"></span>
+        <div class="pl-bridge" id="plBridge" role="img" aria-label="Profit bridge">
+            @foreach (var (key, label) in new[] { ("base", "Base"), ("qty", "Qty"), ("price", "Price"), ("import", "Import"), ("rate", "Rate"), ("sim", "Simulated") })
+            {
+                <div class="wf-step @(key is "base" or "sim" ? "wf-total" : "")" data-step="@key">
+                    <span class="wf-area"><span class="wf-zero"></span><span class="wf-bar"></span></span>
+                    <span class="wf-label">@label</span>
+                    <span class="wf-val">–</span>
                 </div>
-                <div class="kv-box">
-                    <div class="kv"><span>Base operating profit</span><b id="sumOpBase">–</b></div>
-                    <div class="kv"><span>Base sales amount</span><b id="sumSalesB">–</b></div>
-                    <div class="kv"><span>Marginal profit</span><b id="sumMp">–</b></div>
-                </div>
-                <div class="ready-note hidden" id="readyNote">@Icons.Get("circle-alert", 14)<span id="needModel" aria-live="polite"></span></div>
-                <div class="draft-status hidden" id="draftStatus" role="status"></div>
-                <button class="btn btn-outline btn-block hidden" type="button" id="retryPreview">@Icons.Get("rotate-ccw", 16) Try calculating again</button>
-            </div>
-        </section>
-
-    </aside>
-
-    <section class="card product-card" id="productSection">
-        <div class="card-head">
-            <div><h2><span class="card-icon" aria-hidden="true">@Icons.Get("boxes", 16)</span>Sales qty & sales price</h2></div>
-            <div class="actions">
-                <button class="btn btn-outline btn-sm" type="button" id="resetProducts">@Icons.Get("rotate-ccw", 14) Reset</button>
-            </div>
+            }
         </div>
-        <div class="mode-bar">
-            <span class="control-label">Method</span>
-            <div class="view-toggle" role="group" aria-label="Simulation method">
-                <button type="button" data-sim="manual" aria-pressed="true">@Icons.Get("sliders-horizontal", 14) Manual</button>
-                <button type="button" data-sim="rekomendasi" aria-pressed="false">@Icons.Get("target", 14) Recommendation</button>
-            </div>
-            <span class="spacer"></span>
-            <span class="control-label">View</span>
-            <div class="view-toggle" role="group" aria-label="CU and CS view">
-                <button type="button" data-mode="gabung" aria-pressed="true">@Icons.Get("merge", 14) Combined CU+CS</button>
-                <button type="button" data-mode="pisah" aria-pressed="false">@Icons.Get("split", 14) Per unit</button>
-            </div>
-        </div>
-        <div class="rec-panel hidden" id="recPanel">
-            <div class="rec-intro">
-                <span class="rec-intro-icon" aria-hidden="true">@Icons.Get("list-ordered", 16)</span>
-                <div><b>Ranking scenario</b><span>Only used to sort models by profit potential. Enter the real simulation values per model in the table.</span></div>
-            </div>
-            <div class="rec-fields">
-                <label class="rec-field"><span class="rec-label">Qty <small>± units / month</small></span>
-                    <span class="sign-input"><button type="button" class="sign-btn" data-sign-for="recQty" title="Flip sign (+/−)" aria-label="Flip the sign of the test scenario qty">±</button><input class="input num" id="recQty" type="number" step="1" placeholder="±0" inputmode="numeric" /></span>
-                </label>
-                <label class="rec-field"><span class="rec-label">Sales price <small>± %</small></span>
-                    <span class="sign-input"><button type="button" class="sign-btn" data-sign-for="recPrice" title="Flip sign (+/−)" aria-label="Flip the sign of the test scenario price">±</button><span class="suffix" data-suffix="%"><input class="input num" id="recPrice" type="number" step="any" placeholder="±0" /></span></span>
-                </label>
-            </div>
-        </div>
-        <div class="toolbar filter-bar" id="filters">
-            <div class="input-wrap">@Icons.Get("search", 15)<input class="input" id="fq" placeholder="Search model or set" aria-label="Search model or set" /></div>
-            <select class="input" id="funit" aria-label="Unit"><option value="">All units</option><option value="CU">CU</option><option value="CS">CS</option><option value="Lain">Single model</option></select>
-            <select class="input" id="fseries" aria-label="Series"><option value="">All series</option>@foreach (var s in series) { <option>@s</option> }</select>
-            <details class="filter-pop">
-                <summary class="btn btn-outline">@Icons.Get("filter", 15) Filter <span class="disclosure-meta" id="activeFilters"></span></summary>
-                <div class="filter-pop-panel">
-                    <label class="field">Customer<select class="input" id="fcustomer"><option value="">All customers</option>@foreach (var s in customers) { <option>@s</option> }</select></label>
-                    <label class="field">Region<select class="input" id="fregion"><option value="">All regions</option>@foreach (var s in regions) { <option>@s</option> }</select></label>
-                    <label class="check"><input type="checkbox" id="showProductDetails" /> Show base details (group code, base sales amount)</label>
-                </div>
-            </details>
-            <label class="check nowrap"><input type="checkbox" id="fchanged" /> Changed only</label>
-            <button class="btn btn-link clear-filters hidden" type="button" id="clearFilters">Clear</button>
-        </div>
-        <div class="table-wrap tall" id="manualWrap" tabindex="0" role="region" aria-label="Product qty and price table, scrollable">
-            <table class="tbl simplified-editor" id="productTable">
-                <caption class="sr-only">Base data and simulation changes per model. The qty change and price change columns are editable.</caption>
-                <thead>
-                <tr>
-                    <th id="colModel">Model / set</th>
-                    <th class="product-detail" title="MP Maps group code (column #)">Group code</th>
-                    <th class="num" title="Units in the period">Base qty</th>
-                    <th class="num editable-col" title="± units per month; use the calendar button for a different qty per month">Δ Qty/mo</th>
-                    <th class="num" title="Units in the period">Sim. qty</th>
-                    <th class="num" title="Sales price, IDR per unit">Base price</th>
-                    <th class="num editable-col" title="± % of the base sales price">Δ Price %</th>
-                    <th class="num" title="Sales price, IDR per unit">Sim. price</th>
-                    <th class="num product-detail" title="Sales amount, million IDR">Base sales amt</th>
-                    <th class="reset-col"><span class="sr-only">Reset</span></th>
-                </tr>
-                </thead>
-                <tbody id="productBody"></tbody>
-            </table>
-        </div>
-        <div class="table-wrap tall hidden" id="recWrap" tabindex="0" role="region" aria-label="Most profitable models, qty and price are editable">
-            <table class="tbl" id="recTable">
-                <caption class="sr-only">Models ranked by the largest potential profit increase. The qty change and price change columns are editable.</caption>
-                <thead>
-                <tr>
-                    <th class="num">#</th>
-                    <th>Model / set</th>
-                    <th class="num" title="Units in the period">Base qty</th>
-                    <th class="num editable-col" title="± units per month">Δ Qty/mo</th>
-                    <th class="num" title="Sales price, IDR per unit">Base price</th>
-                    <th class="num editable-col" title="± % of the base sales price">Δ Price %</th>
-                    <th class="num" id="recPotHead" title="Δ operating profit, million IDR">Scenario potential</th>
-                    <th class="num" title="Δ operating profit, million IDR">Your input Δ OP</th>
-                    <th class="reset-col"><span class="sr-only">Reset</span></th>
-                </tr>
-                </thead>
-                <tbody id="recBody"></tbody>
-            </table>
-        </div>
-        <div class="rec-foot hidden" id="recFoot">
-            <span class="small muted" id="recStatus" role="status">Enter a test scenario to rank models.</span>
-            <button class="btn btn-outline btn-sm hidden" type="button" id="retryRank">Try ranking again</button>
-        </div>
-        <div class="card-foot table-foot">
-            <span role="status">Showing <b id="filteredCount">0</b> of <span id="totalCount">@d.Products.Count</span> <span id="countLabel">products</span></span>
-            <span class="changed-legend">Changed row</span>
-            <details class="calc-pop">
-                <summary class="btn btn-ghost btn-sm">@Icons.Get("info", 14) How it is calculated</summary>
-                <p class="detail-help">Base qty and sales are summed over the period. A qty change applies to every month and can be negative (qty never drops below 0). Combined view: a set change is added to both CU and CS, and set qty is counted from CU units. Per-unit view: CU and CS are changed separately; a per-unit change overrides the set change. Price changes are calculated from the base price and can be negative (greater than -100%).</p>
-            </details>
-        </div>
-    </section>
+        <span class="pl-sep" aria-hidden="true"></span>
+        <div class="pl-fact"><span class="pl-key">Sales</span><span class="pl-fact-row"><b id="plSales">–</b><span class="pl-mini" id="plSalesDelta"></span></span></div>
+        <div class="pl-fact pl-margin"><span class="pl-key">Margin</span><span class="pl-fact-row"><b id="plMargin">–</b><span class="pl-mini" id="plMarginDelta"></span></span></div>
+        <span class="pl-fill"></span>
+        <span class="pl-status" id="previewStatus" role="status">Calculating…</span>
+        <button class="btn btn-ondark btn-sm hidden" type="button" id="retryPreview">@Icons.Get("rotate-ccw", 14) Try again</button>
+        <button class="btn btn-ondark" type="button" id="resetProducts" title="Reset every qty and price change">@Icons.Get("x", 16) Discard</button>
+        <button class="btn btn-primary" type="button" id="btnGenerate" disabled>@Icons.Get("save", 16) Save and compare</button>
+    </footer>
 </div>
 
-<dialog class="modal" id="genDialog" aria-labelledby="genTitle" aria-describedby="genDescription">
+<div class="popover month-pop" id="monthPop" role="dialog" aria-modal="false" aria-labelledby="monthPopTitle" hidden>
+    <div class="pop-head"><h2 class="pop-title"><span id="monthPopTitle"></span> <small>Δ qty per month</small></h2>
+        <button class="icon-btn" type="button" data-pop-close aria-label="Close">@Icons.Get("x", 16)</button></div>
+    <div class="month-grid" id="monthGrid"></div>
+    <div class="pop-foot"><span id="monthSum"></span><span class="pop-fill"></span>
+        <button class="btn btn-tertiary" type="button" id="monthFlat">Same for all months</button>
+        <button class="btn btn-primary btn-sm" type="button" data-pop-close>Done</button></div>
+</div>
+
+<dialog class="dialog" id="genDialog" aria-labelledby="genTitle">
     <form method="dialog" id="genForm">
-        <div class="modal-head">
-            <h3 id="genTitle">Save simulation</h3>
-            <p id="genDescription">The result is stored under Comparison.</p>
-        </div>
-        <div class="modal-body">
-            <label class="field">Simulation name <span class="field-hint">Optional · an automatic name is used when empty</span>
-                <input class="input" id="genName" maxlength="120" placeholder="e.g. YN price +2%" />
+        <div class="dialog-head"><h2 id="genTitle">Save and compare</h2>
+            <button class="icon-btn" type="button" id="genX" aria-label="Close">@Icons.Get("x", 16)</button></div>
+        <div class="dialog-body">
+            <label class="field"><span class="field-label">Name <small>optional</small></span>
+                <input class="input" id="genName" maxlength="120" placeholder="Automatic name when empty" />
             </label>
-            <label class="field">Notes (optional)
-                <textarea class="input" id="genNotes" maxlength="500" placeholder="Assumptions or purpose of the simulation"></textarea>
+            <label class="field"><span class="field-label">Notes <small>optional</small></span>
+                <textarea class="input" id="genNotes" maxlength="500" rows="2" placeholder="Assumptions or purpose"></textarea>
             </label>
-            <div class="alert alert-err hidden" id="genError" role="alert"></div>
+            <dl class="gen-facts" id="genFacts"></dl>
+            <div class="inline-alert inline-alert-err hidden" id="genError" role="alert"></div>
         </div>
-        <div class="modal-foot">
-            <button class="btn btn-outline" value="cancel" type="button" id="genCancel">Cancel</button>
-            <button class="btn btn-primary" type="submit" id="genSubmit">@Icons.Get("check", 16) Save & view comparison</button>
+        <div class="dialog-foot">
+            <button class="btn btn-secondary" value="cancel" type="button" id="genCancel">Cancel</button>
+            <button class="btn btn-primary" type="submit" id="genSubmit">Save and compare</button>
         </div>
     </form>
 </dialog>
 
-<template id="iconCalendar">@Icons.Get("calendar", 14)</template>
+<template id="iconCalendar">@Icons.Get("calendar", 15)</template>
 <template id="iconReset">@Icons.Get("rotate-ccw", 14)</template>
 <script id="editorData" type="application/json">@Html.Raw(JsonSerializer.Serialize(payload, SimulationService.Json).Replace("</", "<\\/"))</script>
 

@@ -12,7 +12,7 @@ public class PerbandinganController(SimulationService sims) : Controller
     {
         var logs = await sims.ListAsync(ct);
         // Tab lama "sebelum"/"sesudah" sekarang menjadi satu tabel berdampingan.
-        var t = tab is "sebelum" or "sesudah" ? "tabel" : tab is "ringkasan" or "tabel" or "log" ? tab : "ringkasan";
+        var t = tab is "sebelum" or "sesudah" ? "tabel" : tab is "ringkasan" or "tabel" or "baris" or "bulan" or "log" ? tab : "ringkasan";
         var vm = new CompareViewModel { Logs = logs, Tab = t };
 
         var selectedId = id ?? logs.FirstOrDefault()?.Id;

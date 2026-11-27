@@ -39,7 +39,9 @@ public class SimulasiController(DatasetService datasets, SimulationService sims)
             sim = Summary(r.Sim),
             bridge = new { r.Bridge.Volume, r.Bridge.Price, r.Bridge.ImportCharge, r.Bridge.Fx, r.Bridge.Total },
             changed = input.ChangedCount,
-            months = r.Months.Select(m => new { m.MonthNo, m.InPeriod, m.OpBase, m.OpSim })
+            months = r.Months.Select(m => new { m.MonthNo, m.InPeriod, m.OpBase, m.OpSim }),
+            // Δ OP per model line ([model, set key, unit type, Δ OP]) for the grid; unchanged lines are left out.
+            models = r.Models.Where(m => Math.Abs(m.OpS - m.OpB) >= 0.0005).Select(m => new object[] { m.Model, m.Product, m.Type, m.OpS - m.OpB })
         });
     }
 

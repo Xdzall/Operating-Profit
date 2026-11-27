@@ -22,7 +22,8 @@ public class DataController(DatasetService datasets, SimulationService sims) : C
             Active = active,
             Focus = focus,
             ActiveMonths = active is null ? [] : await datasets.MonthsAsync(active.Id, ct),
-            Runs = await sims.ListAsync(ct)
+            Runs = await sims.ListAsync(ct),
+            AvgFx = await datasets.AverageFxAsync(ct)
         };
         return View(vm);
     }
