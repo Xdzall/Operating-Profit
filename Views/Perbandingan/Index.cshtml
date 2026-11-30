@@ -154,40 +154,38 @@
     <div data-panel="ringkasan" class="@(tab == "ringkasan" ? "" : "hidden")">
         <div class="ov-grid">
             <section class="panel" aria-labelledby="bridgeTitle">
-                <div class="panel-head"><h2 class="panel-title" id="bridgeTitle">Profit bridge</h2><span class="panel-meta" title="The four effects are drawn on their own scale so small changes stay visible next to the totals">million IDR, effects scaled separately</span></div>
+                <div class="panel-head"><h2 class="panel-title" id="bridgeTitle">Profit bridge</h2><span class="panel-meta" title="Before and after share one scale; the four effects share another, so small changes stay visible next to the totals">million IDR, effects on their own scale</span></div>
                 @{
                     var s0 = r.Base.Op; var s4 = r.Sim.Op;
                     var effects = new (string Label, double V)[] { ("Sales qty", r.Bridge.Volume), ("Sales price", r.Bridge.Price), ("Import charge", r.Bridge.ImportCharge), ("Exchange rate", r.Bridge.Fx) };
-                    var cum = new double[5]; for (var i = 0; i < 4; i++) cum[i + 1] = cum[i] + effects[i].V;
-                    var lo = cum.Min(); var hi = cum.Max(); var span = hi - lo;
+                    // Totals scale against the larger total, effects against the largest effect; all bars share one zero line.
                     var maxT = Math.Max(1e-9, Math.Max(Math.Abs(s0), Math.Abs(s4)));
-                    double TotalH(double v) => Math.Max(8, Math.Abs(v) / maxT * 92);
-                    const double bandTop = 6, band = 40;
-                    double Lvl(double v) => span < 1e-9 ? bandTop + band / 2 : bandTop + (hi - v) / span * band;
-                }
-                <div class="chart-wf" role="img" aria-label="Profit bridge: base @Fmt.Mn(s0), sales qty @Fmt.Delta(r.Bridge.Volume), sales price @Fmt.Delta(r.Bridge.Price), import charge @Fmt.Delta(r.Bridge.ImportCharge), exchange rate @Fmt.Delta(r.Bridge.Fx), simulated @Fmt.Mn(s4) million IDR">
-                    <div class="cw-col">
-                        <div class="cw-area"><span class="cw-bar @(s0 < -0.05 ? "neg" : "base")" style="top:@P(100 - TotalH(s0))%;height:@P(TotalH(s0))%"></span>
-                            <span class="cw-val @Sign(s0)" style="top:@P(100 - TotalH(s0))%">@Fmt.Mn(s0)</span></div>
-                        <div class="cw-label">Base OP</div>
-                    </div>
-                    @for (var i = 0; i < 4; i++)
+                    var maxE = Math.Max(1e-9, effects.Max(e => Math.Abs(e.V)));
+                    var cols = new List<(string Label, string Sub, double V, double N, bool Total, string Cls)>
                     {
-                        var (label, v) = effects[i];
-                        var top = Lvl(Math.Max(cum[i], cum[i + 1]));
-                        var h = span < 1e-9 ? 0 : Math.Abs(v) / span * band;
-                        <div class="cw-col">
-                            <div class="cw-area"><span class="cw-bar @(v > 0.05 ? "pos" : v < -0.05 ? "neg" : "flat")" style="top:@P(top)%;height:@P(h)%"></span>
-                                <span class="cw-val @Fmt.Tone(v)" style="top:@P(top)%">@Fmt.Delta(v)</span>
-                                @if (i < 3) { <span class="cw-conn" style="top:@P(Lvl(cum[i + 1]))%"></span> }</div>
-                            <div class="cw-label">@label</div>
+                        ("Before", "base OP", s0, s0 / maxT, true, s0 < -0.05 ? "neg" : "base")
+                    };
+                    foreach (var e in effects) cols.Add((e.Label, "", e.V, Math.Abs(e.V) < 0.05 ? 0 : e.V / maxE, false, e.V > 0.05 ? "pos" : e.V < -0.05 ? "neg" : "flat"));
+                    cols.Add(("After", "simulated OP", s4, s4 / maxT, true, s4 < -0.05 ? "neg" : "sim"));
+                    var up = Math.Max(0, cols.Max(c => c.N)); var down = Math.Max(0, -cols.Min(c => c.N));
+                    var rng = up + down < 1e-9 ? 1 : up + down;
+                    var zeroTop = up / rng * 100; // zero line, % from the top of the bar area
+                }
+                <div class="chart-wf" role="img" aria-label="Profit bridge: before @Fmt.Mn(s0), sales qty @Fmt.Delta(r.Bridge.Volume), sales price @Fmt.Delta(r.Bridge.Price), import charge @Fmt.Delta(r.Bridge.ImportCharge), exchange rate @Fmt.Delta(r.Bridge.Fx), after @Fmt.Mn(s4) million IDR">
+                    @for (var i = 0; i < cols.Count; i++)
+                    {
+                        var c = cols[i];
+                        var h = Math.Abs(c.N) / rng * 100;
+                        var top = c.N >= 0 ? zeroTop - h : zeroTop;
+                        <div class="cw-col @(c.Total ? "cw-total" : "")" style="--i:@i">
+                            <div class="cw-area">
+                                <span class="cw-zero" style="top:@P(zeroTop)%"></span>
+                                <span class="cw-bar @c.Cls @(c.N < 0 ? "down" : "")" style="top:@P(top)%;height:@P(h)%"></span>
+                                <span class="cw-val @(c.Total ? Sign(c.V) : Fmt.Tone(c.V)) @(c.N < 0 ? "below" : "")" style="top:@P(c.N < 0 ? top + h : top)%">@(c.Total ? Fmt.Mn(c.V) : Fmt.Delta(c.V))</span>
+                            </div>
+                            <div class="cw-label">@c.Label@if (c.Sub.Length > 0) { <small>@c.Sub</small> }</div>
                         </div>
                     }
-                    <div class="cw-col">
-                        <div class="cw-area"><span class="cw-bar @(s4 < -0.05 ? "neg" : "sim")" style="top:@P(100 - TotalH(s4))%;height:@P(TotalH(s4))%"></span>
-                            <span class="cw-val @Sign(s4)" style="top:@P(100 - TotalH(s4))%">@Fmt.Mn(s4)</span></div>
-                        <div class="cw-label">Simulated OP</div>
-                    </div>
                 </div>
             </section>
 
@@ -215,25 +213,26 @@
         </div>
 
         <section class="panel" aria-labelledby="monthsChartTitle">
-            <div class="panel-head"><h2 class="panel-title" id="monthsChartTitle">Operating profit change by month</h2>
+            <div class="panel-head"><h2 class="panel-title" id="monthsChartTitle">Operating profit by month</h2>
+                <span class="legend"><span><i class="lg-before"></i>Before</span><span><i class="lg-after"></i>After</span><span class="muted">change above each month</span></span>
                 <span class="panel-meta">million IDR@(p.MonthStart != 1 || p.MonthEnd != 12 ? $", simulation period {period}" : "")</span></div>
             @{
-                var deltas = r.Months.Select(m => m.OpSim - m.OpBase).ToList();
-                var maxPos = Math.Max(0, deltas.Max()); var maxNeg = Math.Max(0, -deltas.Min());
-                var range = Math.Max(1e-9, maxPos + maxNeg);
-                var zero = maxPos / range * 100; // distance of the zero line from the top, in %
+                var moPos = Math.Max(0, r.Months.Max(m => Math.Max(m.OpBase, m.OpSim)));
+                var moNeg = Math.Max(0, -r.Months.Min(m => Math.Min(m.OpBase, m.OpSim)));
+                var moRange = moPos + moNeg < 1e-9 ? 1 : moPos + moNeg;
+                var moZero = moPos / moRange * 100;
+                string MoBar(double v) { var h = Math.Abs(v) / moRange * 100; return $"top:{P(v >= 0 ? moZero - h : moZero)}%;height:{P(h)}%"; }
             }
-            <div class="chart-mo" role="img" aria-label="Operating profit change by month: @string.Join(", ", r.Months.Select(m => Fmt.Month(m.MonthNo) + " " + Fmt.Delta(m.OpSim - m.OpBase)))">
+            <div class="chart-mo" role="img" aria-label="Operating profit by month, before and after: @string.Join(", ", r.Months.Select(m => $"{Fmt.Month(m.MonthNo)} {Fmt.Mn(m.OpBase)} to {Fmt.Mn(m.OpSim)}"))">
                 @foreach (var m in r.Months)
                 {
                     var d = m.OpSim - m.OpBase;
-                    var h = Math.Abs(d) / range * 100;
-                    var top = d >= 0 ? zero - h : zero;
-                    <div class="mo-col @(m.InPeriod ? "" : "off")" title="@Fmt.Month(m.MonthNo): before @Fmt.Mn(m.OpBase), after @Fmt.Mn(m.OpSim)">
+                    <div class="mo-col @(m.InPeriod ? "" : "off")" style="--i:@(m.MonthNo - 1)" title="@Fmt.Month(m.MonthNo): before @Fmt.Mn(m.OpBase), after @Fmt.Mn(m.OpSim), change @Fmt.Delta(d)">
+                        <span class="mo-delta @Fmt.Tone(d)">@Fmt.Delta(d)</span>
                         <div class="mo-area">
-                            <span class="mo-zero" style="top:@P(zero)%"></span>
-                            <span class="mo-bar @(d > 0.05 ? "" : d < -0.05 ? "neg" : "flat")" style="top:@P(Math.Abs(d) < 0.05 ? zero : top)%;height:@P(h)%"></span>
-                            <span class="mo-val @Fmt.Tone(d)" style="@(d < -0.05 ? $"top:calc({P(top + h)}% + 2px)" : $"top:calc({P(Math.Abs(d) < 0.05 ? zero : top)}% - 17px)")">@Fmt.Delta(d)</span>
+                            <span class="mo-zero" style="top:@P(moZero)%"></span>
+                            <span class="mo-bar b @(m.OpBase < -0.05 ? "neg down" : "")" style="@MoBar(m.OpBase)"></span>
+                            <span class="mo-bar s @(m.OpSim < -0.05 ? "neg down" : "")" style="@MoBar(m.OpSim)"></span>
                         </div>
                         <div class="mo-label">@Fmt.Month(m.MonthNo)</div>
                     </div>
@@ -408,7 +407,7 @@
                             var qTotal = c.Value.QtyTotal(p.MonthStart, p.MonthEnd);
                             var qTitle = c.Value.HasMonthly ? string.Join(", ", Enumerable.Range(p.MonthStart, p.MonthEnd - p.MonthStart + 1).Select(m => $"{Fmt.Month(m)} {Fmt.DeltaInt(c.Value.QtyFor(m))}")) : "";
                             <tr><td class="strong">@c.Key</td>
-                                <td class="num v-sim" title="@qTitle">@(c.Value.HasMonthly ? $"Σ {Fmt.DeltaInt(qTotal)}" : c.Value.DQty == 0 ? "–" : Fmt.DeltaInt(c.Value.DQty) + " / mo")</td>
+                                <td class="num v-sim" title="@qTitle">@(c.Value.HasMonthly ? $"{Fmt.DeltaInt(qTotal)} total" : c.Value.DQty == 0 ? "–" : Fmt.DeltaInt(c.Value.DQty) + " / mo")</td>
                                 <td class="num v-sim">@(c.Value.DPrice == 0 ? "–" : Fmt.DeltaPct(c.Value.DPrice, 1))</td></tr>
                         }
                         @if (p.Products.Count == 0) { <tr class="empty-row"><td colspan="3">Only the period or exchange rate changed.</td></tr> }

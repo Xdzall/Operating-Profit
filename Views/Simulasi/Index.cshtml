@@ -114,9 +114,9 @@
 
         <div class="rank-by hidden" id="recPanel" role="group" aria-label="Ranking scenario">
             <span class="rank-key">Rank by</span>
-            <input class="input num sm" id="recQty" type="number" step="1" placeholder="±0" inputmode="numeric" aria-label="Test qty change, units per month" />
+            <input class="input num sm" id="recQty" type="text" autocomplete="off" spellcheck="false" placeholder="0" aria-label="Test qty change, units per month" />
             <span class="rank-unit">units</span>
-            <span class="suffix" data-suffix="%"><input class="input num sm" id="recPrice" type="number" step="any" placeholder="±0" aria-label="Test sales price change, percent" /></span>
+            <span class="suffix" data-suffix="%"><input class="input num sm" id="recPrice" type="text" autocomplete="off" spellcheck="false" placeholder="0" aria-label="Test sales price change, percent" /></span>
             <span class="rank-unit">price</span>
         </div>
 
@@ -124,13 +124,13 @@
         <div class="menu" data-menu>
             <button class="icon-btn" type="button" data-menu-button aria-haspopup="dialog" aria-expanded="false" aria-label="How it is calculated" title="How it is calculated">@Icons.Get("circle-help", 16)</button>
             <div class="menu-panel menu-right help-panel" data-menu-panel role="dialog" aria-label="How it is calculated" hidden>
-                <h2 class="help-title">How it is calculated</h2>
+                <h2 class="help-title">How the simulation is calculated</h2>
                 <dl class="help-list">
-                    <dt>Δ qty / mo</dt><dd>Added to every month in the period. Use the calendar button for a different qty per month. Qty never drops below 0.</dd>
-                    <dt>Δ price</dt><dd>Percent of the base sales price. Must be above −100%.</dd>
-                    <dt>Per set</dt><dd>A set change applies to both CU and CS. Set qty counts CU units.</dd>
-                    <dt>Per unit</dt><dd>CU and CS change separately. A unit change overrides its set.</dd>
-                    <dt>Values</dt><dd>Money in million IDR, prices in IDR per unit.</dd>
+                    <div><dt>Sales amount</dt><dd>Simulated qty × simulated price, per month</dd></div>
+                    <div><dt>Material and import</dt><dd>Cost per unit from MP Maps × simulated qty</dd></div>
+                    <div><dt>Exchange rate</dt><dd>USD costs converted with the rate you set</dd></div>
+                    <div><dt>Operating profit</dt><dd>Marginal profit − labour, overhead and fixed cost</dd></div>
+                    <div><dt>Changing a value</dt><dd>↑ ↓ or mouse wheel: price 0,1% per step, qty 1 unit. Shift: ×10</dd></div>
                 </dl>
             </div>
         </div>
@@ -174,15 +174,18 @@
             </div>
             <div class="grid-wrap hidden" id="recWrap" tabindex="0" role="region" aria-label="Models ranked by profit potential, qty and price are editable">
                 <table class="grid" id="recTable">
-                    <caption class="sr-only">Models ranked by the largest operating profit gain for the test scenario. The Δ qty and Δ price columns are editable.</caption>
+                    <caption class="sr-only">Models ranked by the operating profit gain of the qty test and of the price test, with their current OP and OP %. The Δ qty and Δ price columns are editable.</caption>
                     <thead>
                     <tr>
                         <th class="num col-rank">Rank</th>
                         <th>Model</th>
                         <th class="col-series">Series</th>
-                        <th id="recPotHead" title="Δ operating profit if the test scenario is applied to this model, million IDR">OP gain</th>
+                        <th class="sortable col-gain" data-rsort="gq" aria-sort="none" title="Δ operating profit if only the qty test is applied to this model, million IDR"><button type="button"><span id="recQtyHead">OP gain, qty</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
+                        <th class="sortable col-gain" data-rsort="gp" aria-sort="none" title="Δ operating profit if only the price test is applied to this model, million IDR"><button type="button"><span id="recPriceHead">OP gain, price</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
+                        <th class="sortable num" data-rsort="op" aria-sort="none" title="Operating profit of this model in the period without changes, million IDR"><button type="button"><span>OP now</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
+                        <th class="sortable num" data-rsort="pct" aria-sort="none" title="OP now ÷ sales amount"><button type="button"><span>OP %</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
                         <th class="num" title="Δ operating profit from the values you entered, million IDR">Your Δ OP</th>
-                        <th class="num">Base qty</th>
+                        <th class="sortable num" data-rsort="qty" aria-sort="none"><button type="button"><span>Base qty</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
                         <th class="num col-edit" title="± units per month">Δ qty / mo</th>
                         <th class="num col-edit" title="± % of the base sales price">Δ price</th>
                         <th class="col-act"><span class="sr-only">Per-month qty and reset</span></th>

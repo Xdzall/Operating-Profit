@@ -56,8 +56,32 @@ public class SimulasiController(DatasetService datasets, SimulationService sims)
             return BadRequest(new { error = "Invalid scenario: the price change must be greater than -100%." });
         // Tanpa kunci produk, skenario 0/0 tidak berarti apa-apa. Untuk satu baris yang disesuaikan user,
         // 0/0 boleh: artinya dampak menghapus perubahan produk itu.
-        if (dQty == 0 && dPrice == 0 && req.Keys is not { Count: > 0 })
+        if (dQty == 0 && dPrice == 0 && req.Keys is not { Count: > 0 } && !req.Split)
             return BadRequest(new { error = "Enter a qty or price change for the scenario." });
+
+        // Split: the qty test and the price test are ranked separately, so each column shows one effect.
+        if (req.Split)
+        {
+            var input = req.Input ?? new SimulationInput();
+            var byQty = dQty != 0 ? await sims.RecommendAsync(input, new ProductChange(dQty, 0), req.Keys, ct) : null;
+            var byPrice = dPrice != 0 ? await sims.RecommendAsync(input, new ProductChange(0, dPrice), req.Keys, ct) : null;
+            // No test yet: still list every model with its current OP (sorted by OP now on the client).
+            var primary = byQty ?? byPrice ?? await sims.RecommendAsync(input, new ProductChange(0, 0), req.Keys, ct);
+            if (primary is null) return BadRequest(new { error = "There is no active base data yet." });
+            var priceOf = byPrice?.ToDictionary(x => x.Key, x => x.DeltaOp, StringComparer.OrdinalIgnoreCase);
+            return Json(new
+            {
+                total = primary.Count,
+                positive = primary.Count(x => x.DeltaOp > 0.05),
+                items = primary.Take(Math.Clamp(req.Top, 1, 100_000)).Select(x => new
+                {
+                    key = x.Key, type = x.Type, series = x.Series,
+                    dOpQty = byQty is null ? (double?)null : x.DeltaOp,
+                    dOpPrice = priceOf is null ? (double?)null : priceOf.GetValueOrDefault(x.Key),
+                    opNow = x.OpNow, salesNow = x.SalesNow
+                })
+            });
+        }
 
         var list = await sims.RecommendAsync(req.Input ?? new SimulationInput(), new ProductChange(dQty, dPrice), req.Keys, ct);
         if (list is null) return BadRequest(new { error = "There is no active base data yet." });
@@ -106,4 +130,5 @@ public sealed class RecommendRequest
     public double DPrice { get; set; }
     public List<string>? Keys { get; set; }
     public int Top { get; set; } = 10;
+    public bool Split { get; set; }
 }

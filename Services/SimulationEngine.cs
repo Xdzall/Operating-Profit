@@ -85,7 +85,11 @@ public readonly record struct RowSim(double Qty, double Price, double MatUsd, do
 
 /// <summary>Satu kandidat rekomendasi: dampak bila skenario diterapkan ke produk ini saja (Juta IDR).</summary>
 public sealed record Recommendation(string Key, string Type, string Series, string Customer, string Region,
-    double DeltaOp, double DeltaSales, double DeltaQty, double OpNow, double OpAfter, bool HasChange);
+    double DeltaOp, double DeltaSales, double DeltaQty, double OpNow, double OpAfter, bool HasChange)
+{
+    /// <summary>Sales amount of the product without the scenario (million IDR), for its current OP %.</summary>
+    public double SalesNow { get; init; }
+}
 
 /// <summary>
 /// Rumus identik dengan kolom Q–AQ sheet Data workbook Simulasi_Operating_Profit_FY2026 (man rate tetap, fixed non-labor tetap):
@@ -222,13 +226,14 @@ public static class SimulationEngine
             var now = SimulateRow(r, cur, fxB[k], fxS[k]);
             var next = SimulateRow(r, scenario, fxB[k], fxS[k]);
 
-            if (!acc.TryGetValue(key, out var a)) acc[key] = a = (r, new double[5], false);
+            if (!acc.TryGetValue(key, out var a)) acc[key] = a = (r, new double[6], false);
             var v = a.V;
             v[0] += (next.Op(r, r.FixedTotal) - now.Op(r, r.FixedTotal)) / M;
             v[1] += (next.Qty * next.Price - now.Qty * now.Price) / M;
             v[2] += next.Qty - now.Qty;
             v[3] += now.Op(r, r.FixedTotal) / M;
             v[4] += next.Op(r, r.FixedTotal) / M;
+            v[5] += now.Qty * now.Price / M;
             if (cur is { IsZero: false } && !a.Changed) acc[key] = a with { Changed = true };
         }
 
@@ -239,7 +244,7 @@ public static class SimulationEngine
                 var type = string.Equals(p.Mode, SimulationInput.ModeSplit, StringComparison.OrdinalIgnoreCase)
                     ? f.UnitType : f.UnitType is "CU" or "CS" ? "Set" : "Model";
                 var v = x.Value.V;
-                return new Recommendation(x.Key, type, f.Series, f.Customer, f.Region, v[0], v[1], v[2], v[3], v[4], x.Value.Changed);
+                return new Recommendation(x.Key, type, f.Series, f.Customer, f.Region, v[0], v[1], v[2], v[3], v[4], x.Value.Changed) { SalesNow = v[5] };
             })
             .OrderByDescending(x => x.DeltaOp)
             .ThenBy(x => x.Key, StringComparer.OrdinalIgnoreCase)

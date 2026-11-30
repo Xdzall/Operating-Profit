@@ -32,6 +32,23 @@
   const fmtQ = v => (v > 0 ? '+' : '') + neg(nf0.format(v));
   const nfP = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 4 });
   const fmtP = v => (v > 0 ? '+' : '') + neg(nfP.format(v));
+  // ---------- Motion: only for things the user caused, and never when the OS asks for reduced motion ----------
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const tweens = new WeakMap();
+  /** Count a figure from its previous value to the new one (about 0,3 s), so a change reads as a change. */
+  function tweenText(el, from, to, fmt) {
+    cancelAnimationFrame(tweens.get(el));
+    if (reduceMotion.matches || from == null || !Number.isFinite(from) || Math.abs(to - from) < 0.05) { el.textContent = fmt(to); return; }
+    const t0 = performance.now(), dur = 320;
+    const step = now => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = fmt(k < 1 ? from + (to - from) * e : to);
+      if (k < 1) tweens.set(el, requestAnimationFrame(step));
+    };
+    tweens.set(el, requestAnimationFrame(step));
+  }
+  /** Replay a one-shot CSS animation class on an element. */
+  const bump = (el, cls = 'is-bumped') => { if (reduceMotion.matches) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
   const market = r => (r === 'Domestik' ? 'Domestic' : r === 'Ekspor' ? 'Export' : r || '–');
   const draftKey = 'op.draft.' + data.userId + '.' + data.datasetId;
   const SPLIT = 'pisah', COMBINED = 'gabung';
@@ -293,7 +310,7 @@
     const monthly = hasMonths(ch) && !eff.mixed;
     if (document.activeElement !== qi && qi.getAttribute('aria-invalid') !== 'true') qi.value = eff.mixed || monthly || !ch.dQty ? '' : fmtQ(ch.dQty);
     if (document.activeElement !== pi && pi.getAttribute('aria-invalid') !== 'true') pi.value = eff.mixed || !ch.dPrice ? '' : fmtP(+(ch.dPrice * 100).toFixed(4));
-    qi.placeholder = eff.mixed ? 'per unit' : monthly ? 'Σ ' + dint(qtyDelta(p, ch)) : '–';
+    qi.placeholder = eff.mixed ? 'per unit' : monthly ? dint(qtyDelta(p, ch)) : '–';
     qi.title = monthly ? 'Varies by month, ' + dint(qtyDelta(p, ch)) + ' units in the period' : '';
     pi.placeholder = eff.mixed ? 'per unit' : '–';
     qi.classList.toggle('changed', (monthly || !!ch.dQty) && !eff.mixed);
@@ -374,7 +391,27 @@
       });
     } else order.sort((a, b) => a.dataset.idx - b.dataset.idx);
     const empty = body.querySelector('.empty-row');
+    // FLIP: remember where the visible rows were, reorder, then let them slide into their new place.
+    const wrap = $('manualWrap'), view = wrap.getBoundingClientRect();
+    const animate = !reduceMotion.matches;
+    const before = new Map();
+    if (animate) rows.forEach(tr => { if (!tr.classList.contains('hidden')) before.set(tr, tr.getBoundingClientRect().top); });
     order.forEach(tr => body.insertBefore(tr, empty));
+    if (!animate) return;
+    const moved = [];
+    rows.forEach(tr => {
+      if (!before.has(tr) || tr.classList.contains('hidden')) return;
+      const r = tr.getBoundingClientRect();
+      if (r.bottom < view.top || r.top > view.bottom) return;
+      const dy = before.get(tr) - r.top;
+      if (Math.abs(dy) < 1) return;
+      tr.style.transition = 'none'; tr.style.transform = `translateY(${Math.max(-view.height, Math.min(view.height, dy))}px)`;
+      moved.push(tr);
+    });
+    requestAnimationFrame(() => moved.forEach(tr => {
+      tr.style.transition = 'transform .28s cubic-bezier(.2, .8, .2, 1)'; tr.style.transform = '';
+      tr.addEventListener('transitionend', () => { tr.style.transition = ''; }, { once: true });
+    }));
   }
   document.querySelectorAll('#productTable th[data-sort] button').forEach(b => b.addEventListener('click', () => {
     const key = b.closest('th').dataset.sort;
@@ -635,14 +672,15 @@
   }
   function renderResult(r) {
     const d = r.sim.op - r.base.op;
-    $('plOp').textContent = mn(r.sim.op);
+    tweenText($('plOp'), lastResult?.sim.op, r.sim.op, mn);
     const chip = $('plDelta');
     chip.textContent = (d > 0.05 ? '↑ ' : d < -0.05 ? '↓ ' : '') + dmn(d);
     chip.title = 'Change vs base operating profit ' + mn(r.base.op);
     $('plOp').title = 'Operating margin ' + neg(nf2.format(r.sim.opPct * 100)) + '%';
     tone(chip, d);
+    if (lastResult && Math.abs((lastResult.sim.op - lastResult.base.op) - d) >= 0.05) bump(chip);
     renderBridge(r);
-    $('plSales').textContent = mn(r.sim.sales);
+    tweenText($('plSales'), lastResult?.sim.sales, r.sim.sales, mn);
     const dSales = r.sim.sales - r.base.sales;
     $('plSalesDelta').textContent = Math.abs(dSales) < 0.05 ? '' : dmn(dSales);
     tone($('plSalesDelta'), dSales);
@@ -667,8 +705,8 @@
       const r = await res.json();
       if (my !== seq) return;
       calculationState = 'ready';
+      renderResult(r);   // reads the previous lastResult to animate from it
       lastResult = r;
-      renderResult(r);
       setDop(r.models); renderAllDop();
       $('retryPreview').classList.add('hidden');
     } catch (e) {
@@ -747,7 +785,6 @@
     const dQty = isFinite(q) ? Math.round(q) : 0, dPricePct = isFinite(p) ? p : 0;
     return { dQty, dPrice: dPricePct / 100, invalid: dPricePct <= -100, empty: !dQty && !dPricePct };
   }
-  const scenarioLabel = sc => [sc.dQty ? dint(sc.dQty) + ' units' : '', sc.dPrice ? (sc.dPrice > 0 ? '+' : '') + neg(nf1.format(sc.dPrice * 100)) + '% price' : ''].filter(Boolean).join(', ');
 
   function setSim(mode) {
     if (invalidInputs().length) { invalidInputs()[0].focus(); return; }
@@ -760,7 +797,6 @@
     $('recStatus').classList.toggle('hidden', !on);
     $('manualWrap').classList.toggle('hidden', on);
     if (on) {
-      if (scenario().empty) recQty.value = '+10';   // a starting scenario so the order shows right away
       scheduleRank(0);
     } else {
       rows.forEach(renderRow); applyFilter();
@@ -778,15 +814,15 @@
     const sc = scenario();
     recPrice.setAttribute('aria-invalid', String(sc.invalid));
     setSign(recQty, sc.dQty); setSign(recPrice, sc.dPrice);
-    if (sc.invalid || sc.empty) {
+    if (sc.invalid) {
       recItems = []; $('recBody').innerHTML = '';
-      recStatus(sc.invalid ? 'The test price must be above −100%.' : 'Enter a test qty or price to rank models.');
+      recStatus('The test price must be above −100%.');
       return;
     }
     recTimer = setTimeout(rank, delay);
   }
   async function rank() {
-    const sc = scenario(); if (sc.empty || sc.invalid) return;
+    const sc = scenario(); if (sc.invalid) return;
     const my = recSeq;
     recStatus('Ranking models…');
     $('recWrap').classList.add('loading');
@@ -794,12 +830,16 @@
     const filtered = filterActive() ? items.filter(p => matches(p)).map(p => p.k) : null;
     if (filtered && filtered.length === 0) { recItems = []; renderRank({ total: 0, positive: 0, items: [] }, sc); $('recWrap').classList.remove('loading'); return; }
     try {
-      const res = await post(data.urls.recommend, { input: noProducts(), dQty: sc.dQty, dPrice: sc.dPrice, keys: filtered, top: ALL });
+      // split: the qty test and the price test come back as two separate gains.
+      const res = await post(data.urls.recommend, { input: noProducts(), dQty: sc.dQty, dPrice: sc.dPrice, keys: filtered, top: ALL, split: true });
       if (res.status === 401) { location.reload(); return; }
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error || ('HTTP ' + res.status));
       if (my !== recSeq) return;
       recItems = r.items;
+      // Default order: by the qty gain when a qty test is set, otherwise by the price gain.
+      // Default order: the qty gain, else the price gain, else (no test yet) the current OP.
+      if (!rankSort.user) rankSort = { key: sc.dQty ? 'gq' : sc.dPrice ? 'gp' : 'op', dir: -1, user: false };
       renderRank(r, sc);
     } catch (e) {
       if (my !== recSeq) return;
@@ -809,29 +849,57 @@
       if (my === recSeq) $('recWrap').classList.remove('loading');
     }
   }
+  // Ranked grid sorting: any numeric column, ascending or descending. "Rank" is the position in the current order.
+  let rankSort = { key: 'gq', dir: -1, user: false }, lastRank = null;
+  const opPct = x => (x.salesNow ? x.opNow / x.salesNow * 100 : null);
+  const RSORT = { gq: x => x.dOpQty, gp: x => x.dOpPrice, op: x => x.opNow, pct: opPct, qty: x => { const it = itemByKey(x.key); return it ? sumPeriod(it.q) : 0; } };
+  const gainCell = (v, max, title) => v == null
+    ? '<td class="col-gain"><span class="muted">–</span></td>'
+    : `<td class="col-gain" title="${title}"><span class="gain"><span class="gain-track"><span class="gain-bar ${v < -0.05 ? 'neg' : v > 0.05 ? 'pos' : 'flat'}" style="width:${Math.max(2, Math.abs(v) / max * 100).toFixed(1)}%"></span></span><b class="${toneCls(v)}">${dmn(v)}</b></span></td>`;
   function renderRank(r, sc) {
-    $('recPotHead').textContent = 'OP gain, ' + (scenarioLabel(sc) || 'scenario');
-    const max = Math.max(1e-9, ...r.items.map(x => Math.abs(x.dOp)));
-    $('recBody').innerHTML = r.items.map((x, i) => {
+    lastRank = { r, sc };
+    $('recQtyHead').textContent = sc.dQty ? 'OP gain, ' + dint(sc.dQty) + ' units' : 'OP gain, qty';
+    $('recPriceHead').textContent = sc.dPrice ? 'OP gain, ' + (sc.dPrice > 0 ? '+' : '') + neg(nf1.format(sc.dPrice * 100)) + '% price' : 'OP gain, price';
+    document.querySelectorAll('#recTable th[data-rsort]').forEach(th =>
+      th.setAttribute('aria-sort', th.dataset.rsort === rankSort.key ? (rankSort.dir > 0 ? 'ascending' : 'descending') : 'none'));
+    const f = RSORT[rankSort.key];
+    const list = r.items.slice().sort((a, b) => {
+      const x = f(a), y = f(b);
+      if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+      return (x - y) * rankSort.dir || a.key.localeCompare(b.key);
+    });
+    const maxQ = Math.max(1e-9, ...list.map(x => Math.abs(x.dOpQty || 0)));
+    const maxP = Math.max(1e-9, ...list.map(x => Math.abs(x.dOpPrice || 0)));
+    $('recBody').innerHTML = list.map((x, i) => {
       const item = itemByKey(x.key);
       if (!item) return '';
-      const w = Math.max(2, Math.abs(x.dOp) / max * 100).toFixed(1);
+      const pct = opPct(x);
       return `
       <tr data-key="${esc(x.key)}">
         <td class="num col-rank">${i + 1}</td>
         ${modelCell(item)}
         <td class="col-series">${esc(item.s)}</td>
-        <td class="col-gain" title="OP ${mn(x.opNow)} → ${mn(x.opAfter)}"><span class="gain"><span class="gain-track"><span class="gain-bar ${x.dOp < -0.05 ? 'neg' : x.dOp > 0.05 ? 'pos' : 'flat'}" style="width:${w}%"></span></span><b class="${toneCls(x.dOp)}">${dmn(x.dOp)}</b></span></td>
+        ${gainCell(x.dOpQty, maxQ, 'OP ' + mn(x.opNow) + ' → ' + mn(x.opNow + (x.dOpQty || 0)) + ' with the qty test')}
+        ${gainCell(x.dOpPrice, maxP, 'OP ' + mn(x.opNow) + ' → ' + mn(x.opNow + (x.dOpPrice || 0)) + ' with the price test')}
+        <td class="num ${x.opNow < -0.05 ? 'tone-down' : ''}">${mn(x.opNow)}</td>
+        <td class="num ${pct != null && pct < -0.05 ? 'tone-down' : 'muted'}">${pct == null ? '–' : neg(nf1.format(pct)) + '%'}</td>
         <td class="num" data-c="own"><span class="muted">–</span></td>
         <td class="num" data-c="qty"></td>
         <td class="num col-edit">${editInput('q', 'Monthly qty change ' + esc(item.k))}</td>
         <td class="num col-edit">${editInput('p', 'Price change ' + esc(item.k) + ', percent')}</td>
         ${actCell(item)}
       </tr>`;
-    }).join('') || '<tr class="empty-row"><td colspan="9">No models match the filters.</td></tr>';
+    }).join('') || '<tr class="empty-row"><td colspan="12">No models match the filters.</td></tr>';
     $('recBody').querySelectorAll('tr[data-key]').forEach(tr => { renderRankRow(tr); ownDelta(tr.dataset.key, 0); });
-    recStatus(`${nf0.format(r.positive)} of ${nf0.format(r.total)} could raise profit`);
+    recStatus(sc.empty ? 'Sorted by OP now. Enter a test qty or price to see the OP gain.'
+      : `${nf0.format(r.positive)} of ${nf0.format(r.total)} gain profit from ${sc.dQty ? 'the qty test' : 'the price test'}`);
   }
+  document.querySelectorAll('#recTable th[data-rsort] button').forEach(btn => btn.addEventListener('click', () => {
+    const key = btn.closest('th').dataset.rsort;
+    // First click sorts high to low (the useful direction for gains and OP), the next click flips it.
+    rankSort = { key, dir: rankSort.key === key ? -rankSort.dir : -1, user: true };
+    if (lastRank) renderRank(lastRank.r, lastRank.sc);
+  }));
   /** Fill the cells and inputs of one ranked row from the state (same as the manual grid). */
   function renderRankRow(tr) {
     const item = itemByKey(tr.dataset.key); if (!item) return;
@@ -848,7 +916,7 @@
     const eff = effective(item);
     if (eff.mixed) { if (cell()) cell().innerHTML = '<span class="muted">per unit</span>'; return; }
     const v = eff.ch;
-    if (hasMonths(v)) { if (cell()) cell().innerHTML = `<span class="muted" title="Varies by month">Σ ${dint(qtyDelta(item, v))} units</span>`; return; }
+    if (hasMonths(v)) { if (cell()) cell().innerHTML = `<span class="muted" title="Varies by month">${dint(qtyDelta(item, v))} units</span>`; return; }
     if (!v.dQty && !v.dPrice) { if (cell()) cell().innerHTML = '<span class="muted">–</span>'; return; }
     if (v.dPrice <= -1) return;
     const request = { input: noProducts(), dQty: v.dQty, dPrice: v.dPrice, keys: [item.k], top: 1 };
@@ -904,6 +972,30 @@
       }
     }, 0);
   };
+  // Arrow keys and the mouse wheel (on the focused field) step a value: price 0,1 %, qty 1 unit; Shift steps ×10.
+  // The fields are text inputs (so they can show a sign), so this replaces the browser's number stepping.
+  const stepKind = t => !(t instanceof HTMLInputElement) ? null
+    : t.dataset.in === 'p' || t === recPrice ? 'p' : t.dataset.in === 'q' || t.dataset.m !== undefined || t === recQty ? 'q' : null;
+  function stepValue(t, dir, big) {
+    const kind = stepKind(t); if (!kind || t.disabled) return false;
+    const cur = readNum(t, kind), base = Number.isFinite(cur) ? cur : 0;
+    const step = (kind === 'p' ? 0.1 : 1) * (big ? 10 : 1);
+    let next = Math.round((base + dir * step) * 10) / 10;
+    if (kind === 'p') next = Math.max(-99.9, next); else next = Math.round(next);
+    t.value = next ? (kind === 'p' ? fmtP(next) : fmtQ(next)) : '';
+    t.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  }
+  const onStepKey = e => {
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey && stepValue(e.target, e.key === 'ArrowUp' ? 1 : -1, e.shiftKey)) e.preventDefault();
+  };
+  const onStepWheel = e => {
+    // Shift + wheel arrives as horizontal scrolling in most browsers, so read deltaX too.
+    const delta = e.deltaY || e.deltaX;
+    if (e.target !== document.activeElement || !delta || e.ctrlKey) return;
+    if (stepValue(e.target, delta < 0 ? 1 : -1, e.shiftKey)) e.preventDefault();
+  };
+  [$('editor'), pop].forEach(el => { el.addEventListener('keydown', onStepKey); el.addEventListener('wheel', onStepWheel, { passive: false }); });
   $('editor').addEventListener('focusout', normalize);
   pop.addEventListener('focusout', normalize);
 

@@ -22,6 +22,8 @@
   --radius: 4px; --radius-lg: 6px;
   --shadow-pop: 0 8px 24px rgba(11, 31, 58, .16), 0 1px 3px rgba(11, 31, 58, .10);
   --header-h: 48px;
+  /* Motion: short and decelerating; entrances only, exits are instant or faster. */
+  --ease-out: cubic-bezier(.2, .8, .2, 1); --dur-fast: 120ms; --dur: 180ms; --dur-slow: 280ms;
   color-scheme: light;
 }
 
@@ -257,11 +259,12 @@ dialog::backdrop { background: rgba(11, 31, 58, .5); }
 .fx-cell .input.changed { background: var(--bg-changed); border-color: rgba(0, 114, 143, .45); color: var(--accent); font-weight: 600; }
 .fx-cell .input:focus { background: var(--bg-surface); border-color: var(--accent); }
 .fx-cell.off { opacity: .45; }
-.help-panel { width: 340px; padding: 14px 16px; }
-.help-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
-.help-list { display: grid; grid-template-columns: 82px 1fr; gap: 6px 10px; font-size: 12px; line-height: 17px; }
-.help-list dt { font-weight: 600; color: var(--text-primary); }
-.help-list dd { color: var(--text-secondary); }
+.help-panel { width: 380px; padding: 16px 17px; }
+.help-title { font-size: 14px; line-height: 20px; font-weight: 600; margin-bottom: 12px; }
+.help-list { display: flex; flex-direction: column; gap: 12px; }
+.help-list > div { display: flex; flex-direction: column; gap: 2px; }
+.help-list dt { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text-primary); }
+.help-list dd { font-size: 12px; line-height: 16px; color: var(--text-secondary); }
 
 /* ---------- Simulation: filter pane ---------- */
 .sim-body { display: grid; grid-template-columns: 224px minmax(0, 1fr); min-height: 0; }
@@ -488,30 +491,39 @@ h1.panel-title { font-size: 16px; }
 
 /* ---------- Comparison ---------- */
 .ov-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 440px); gap: 20px; align-items: start; }
-.chart-wf { display: flex; align-items: stretch; height: 236px; padding: 28px 16px 0; }
+.chart-wf { display: flex; align-items: stretch; height: 248px; padding: 8px 16px 0; }
 .cw-col { position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.cw-area { position: relative; flex: 1; }
-.cw-bar { position: absolute; left: 26%; right: 26%; min-height: 2px; border-radius: 2px; background: var(--border-strong); }
+.cw-area { position: relative; flex: 1; margin: 22px 0; }
+.cw-zero { position: absolute; left: 0; right: 0; height: 1px; background: var(--border-strong); }
+.cw-bar { position: absolute; left: 26%; right: 26%; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--border-strong); }
+.cw-bar.down { border-radius: 0 0 2px 2px; margin-top: 1px; }
 .cw-bar.pos { background: var(--positive); }
 .cw-bar.neg { background: var(--negative); }
 .cw-bar.base { background: #8d9aab; }
 .cw-bar.sim { background: var(--accent); }
+.cw-total .cw-bar { left: 20%; right: 20%; }
 .cw-val { position: absolute; left: -4px; right: -4px; padding-bottom: 3px; transform: translateY(-100%); text-align: center; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.cw-conn { position: absolute; left: 74%; width: 52%; border-top: 1px dashed var(--border-strong); }
-.cw-zero { position: absolute; left: 0; right: 0; border-top: 1px solid var(--border-strong); }
-.cw-label { height: 34px; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 12px; color: var(--text-secondary); border-top: 1px solid var(--border-hair); line-height: 14px; }
-.chart-mo { position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); height: 176px; padding: 10px 16px 0; }
+.cw-val.below { transform: none; padding: 3px 0 0; }
+.cw-label { min-height: 38px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 12px; color: var(--text-secondary); border-top: 1px solid var(--border-hair); line-height: 14px; }
+.cw-label small { font-size: 11px; color: var(--text-tertiary); }
+.cw-total .cw-label { color: var(--text-primary); font-weight: 500; }
+.chart-mo { position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); height: 196px; padding: 10px 16px 0; }
 .mo-col { position: relative; display: flex; flex-direction: column; min-width: 0; }
-.mo-area { position: relative; flex: 1; margin: 18px 0; }
-.mo-bar { position: absolute; left: 30%; right: 30%; min-height: 2px; border-radius: 2px; background: var(--accent); }
-.mo-bar.neg { background: var(--negative); }
-.mo-bar.flat { background: var(--border-strong); }
-.mo-val { position: absolute; left: -8px; right: -8px; text-align: center; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.mo-zero { position: absolute; left: 0; right: 0; border-top: 1px solid var(--border-strong); }
+.mo-delta { height: 18px; text-align: center; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.mo-area { position: relative; flex: 1; margin: 6px 0 8px; }
+.mo-bar { position: absolute; min-height: 2px; border-radius: 2px 2px 0 0; }
+.mo-bar.down { border-radius: 0 0 2px 2px; margin-top: 1px; }
+.mo-bar.b { left: 20%; right: 51%; background: #9fc4cf; }
+.mo-bar.s { left: 51%; right: 20%; background: var(--accent); }
+.mo-bar.b.neg { background: #eeaaa4; }
+.mo-bar.s.neg { background: var(--negative); }
+.mo-zero { position: absolute; left: 0; right: 0; height: 1px; background: var(--border-strong); }
 .mo-label { height: 28px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--text-secondary); border-top: 1px solid var(--border-hair); }
-.mo-col.off .mo-label, .mo-col.off .mo-val { color: var(--text-tertiary); }
-.mo-col.off .mo-bar { opacity: .5; }
-.legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-left: auto; }
+.mo-col.off .mo-label, .mo-col.off .mo-delta { color: var(--text-tertiary); }
+.mo-col.off .mo-bar { opacity: .55; }
+.legend { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-left: 16px; }
+.legend .lg-before { background: #9fc4cf; }
+.legend .lg-after { background: var(--accent); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .tbl.ba thead tr.ba-group th { height: 30px; color: var(--text-primary); font-weight: 600; }
 .tbl.ba thead tr.ba-metrics th { top: 30px; }
@@ -588,6 +600,41 @@ body.auth-body { background: var(--shell-bg); }
 .auth-form .btn-block { height: 36px; margin-top: 2px; }
 .auth-help { margin-top: 16px; font-size: 12px; color: var(--text-tertiary); }
 .auth-foot { font-size: 12px; color: var(--shell-muted); }
+
+/* ---------- Motion ----------
+   Only movement that answers an action or shows what changed: a menu, popover, dialog or drawer opening, a tab
+   switch, a value that changed, rows that moved after sorting, chart bars growing from their baseline. Everything
+   is switched off by prefers-reduced-motion at the end of this file. */
+@keyframes op-fade { from { opacity: 0; } }
+@keyframes op-pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+@keyframes op-rise { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@keyframes op-slide-left { from { transform: translateX(32px); opacity: .4; } }
+@keyframes op-grow { from { transform: scaleY(0); } }
+@keyframes op-tab { from { transform: scaleX(.3); opacity: 0; } }
+@keyframes op-bump { 40% { transform: scale(1.08); } }
+.menu-panel:not([hidden]) { animation: op-pop var(--dur-fast) var(--ease-out); transform-origin: top left; }
+.menu-panel.menu-right:not([hidden]) { transform-origin: top right; }
+.popover:not([hidden]) { animation: op-pop var(--dur-fast) var(--ease-out); transform-origin: top right; }
+.dialog[open] { animation: op-rise var(--dur) var(--ease-out); }
+.drawer[open] { animation: op-slide-left var(--dur-slow) var(--ease-out); }
+dialog[open]::backdrop { animation: op-fade var(--dur) ease-out; }
+[data-panel]:not(.hidden) { animation: op-fade var(--dur) ease-out; }
+.oh-tabs [aria-selected="true"]::after, .gh-tab[aria-current="page"]::after { animation: op-tab var(--dur) var(--ease-out); }
+#unsavedTag:not(.hidden), .strip:not(.hidden), .inline-alert, .m-note:not(:empty) { animation: op-fade var(--dur) ease-out; }
+.icon-btn, .seg button, .select-btn, .input, .cell-input, .option, .menu-item, .facet-opt, .radio-opt, .role-card { transition: background-color var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), box-shadow var(--dur-fast); }
+.btn:not(:disabled):active, .seg button:active, .icon-btn:not(:disabled):active { transform: translateY(1px); }
+.grid td:first-child, .tbl td:first-child { transition: box-shadow var(--dur) ease-out; }
+.grid tbody tr td { transition: background-color var(--dur-fast); }
+.v-dop, .grid-wrap, .table-wrap, .pl-status, .btn { transition-property: opacity, background-color, border-color, color; transition-duration: var(--dur); }
+.pl-chip.is-bumped { animation: op-bump var(--dur-slow) var(--ease-out); }
+.wf-bar { transition: top var(--dur-slow) var(--ease-out), height var(--dur-slow) var(--ease-out), background-color var(--dur); }
+/* Comparison charts: bars grow from their baseline, one column after another; values fade in after the bar. */
+.cw-bar { animation: op-grow .5s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 60ms); transform-origin: bottom; }
+.cw-val { animation: op-fade var(--dur) ease-out both; animation-delay: calc(var(--i, 0) * 60ms + 320ms); }
+.mo-bar { animation: op-grow .45s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 35ms); transform-origin: bottom; }
+.mo-bar.down, .cw-bar.down { transform-origin: top; }
+.mo-delta { animation: op-fade var(--dur) ease-out both; animation-delay: calc(var(--i, 0) * 35ms + 280ms); }
+.gain-bar { transition: width var(--dur-slow) var(--ease-out); }
 
 /* ---------- Responsive ---------- */
 /* Keep the profit line on one row as the window narrows: tighter gaps first, then the status (it repeats the grid
