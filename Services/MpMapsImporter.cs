@@ -70,14 +70,14 @@ public static class MpMapsImporter
         }
         catch (Exception ex) when (ex is ExcelDataReader.Exceptions.HeaderException or InvalidDataException or NotSupportedException)
         {
-            issues.Add(Issue("Error", "FILE_INVALID", "File tidak bisa dibaca sebagai Excel (.xlsx/.xls).", null));
+            issues.Add(Issue("Error", "FILE_INVALID", "The file cannot be read as Excel (.xlsx/.xls).", null));
             return new ImportResult(hash, [], [], issues);
         }
 
         var months = new List<DatasetMonth>();
         var lines = new List<CostRow>();
         foreach (var missing in Months.Where(m => !sheets.ContainsKey(m)))
-            issues.Add(Issue("Error", "SHEET_MISSING", $"Sheet {missing} tidak ditemukan.", null));
+            issues.Add(Issue("Error", "SHEET_MISSING", $"Sheet {missing} not found.", null));
         if (issues.Count > 0) return new ImportResult(hash, months, lines, issues);
 
         for (var mi = 0; mi < 12; mi++)
@@ -86,7 +86,7 @@ public static class MpMapsImporter
             var mName = Months[mi];
             var rows = sheets[mName];
             if (!string.Equals(Text(Cell(rows, 6, B))?.Trim(), "Model", StringComparison.OrdinalIgnoreCase))
-                issues.Add(Issue("Error", "HEADER_MISMATCH", $"{mName}: sel B6 bukan 'Model'. Susunan kolom file berbeda dari MP Maps.", monthNo));
+                issues.Add(Issue("Error", "HEADER_MISMATCH", $"{mName}: cell B6 is not 'Model'. The column layout differs from MP Maps.", monthNo));
 
             var month = new DatasetMonth
             {
@@ -99,7 +99,7 @@ public static class MpMapsImporter
             };
             months.Add(month);
             if (month.FxBase <= 0)
-                issues.Add(Issue("Error", "FX_MISSING", $"{mName}: kurs dasar (G4) kosong.", monthNo));
+                issues.Add(Issue("Error", "FX_MISSING", $"{mName}: base FX (G4) is empty.", monthNo));
 
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             double sales = 0, op = 0;
@@ -120,7 +120,7 @@ public static class MpMapsImporter
                 if (!isService && price == 0 && material == 0 && opUnit == 0) continue; // baris kosong / qty sisa tanpa harga
                 if (!seen.Add(name))
                 {
-                    issues.Add(Issue("Warning", "DUPLICATE", $"{mName}: model {name} muncul lebih dari sekali (baris {rowNo} diabaikan).", monthNo));
+                    issues.Add(Issue("Warning", "DUPLICATE", $"{mName}: model {name} appears more than once (row {rowNo} ignored).", monthNo));
                     continue;
                 }
 
@@ -139,6 +139,7 @@ public static class MpMapsImporter
                     Material = material, Dse = Num(v[V]), Labor = labor,
                     FixedOther = Num(v[AG]) + Num(v[AH]) - adjustFa - labor, OpUnit = opUnit
                 };
+                row.FixedTotal = row.Qty * row.FixedOther;
                 lines.Add(row);
                 sales += qty * price / 1e6;
                 op += qty * opUnit / 1e6;
@@ -146,12 +147,12 @@ public static class MpMapsImporter
 
             if (Math.Abs(sales - month.TotalSales) > 0.01 || Math.Abs(op - month.TotalOp) > 0.01)
                 issues.Add(Issue("Error", "TOTAL_MISMATCH",
-                    $"{mName}: jumlah baris model (sales {sales:N1}, OP {op:N1}) tidak sama dengan baris Total (sales {month.TotalSales:N1}, OP {month.TotalOp:N1}).", monthNo));
+                    $"{mName}: the sum of model rows (sales {sales:N1}, OP {op:N1}) does not match the Total row (sales {month.TotalSales:N1}, OP {month.TotalOp:N1}).", monthNo));
         }
 
         var noGroup = lines.Where(l => l.GroupCode is null && l.Qty != 0 && !l.IsService).Select(l => l.ModelCode).Distinct().ToList();
         if (noGroup.Count > 0)
-            issues.Add(Issue("Warning", "GROUP_MISSING", $"{noGroup.Count} model tanpa kode grup; seri & customer diambil dari posisi baris: {string.Join(", ", noGroup.Take(6))}{(noGroup.Count > 6 ? ", …" : "")}", null));
+            issues.Add(Issue("Warning", "GROUP_MISSING", $"{noGroup.Count} models without a group code; series & customer were taken from the row position: {string.Join(", ", noGroup.Take(6))}{(noGroup.Count > 6 ? ", …" : "")}", null));
 
         return new ImportResult(hash, months, lines, issues);
     }

@@ -1,11 +1,27 @@
 ﻿@{
     var code = ViewData["Code"] as int? ?? 500;
-    ViewData["Title"] = code == 404 ? "Halaman tidak ditemukan" : "Terjadi kesalahan";
-    ViewData["Subtitle"] = code == 404 ? "Alamat yang dibuka tidak ada." : "Permintaan tidak bisa diproses. Coba lagi atau hubungi admin aplikasi.";
+    var (title, text, icon) = code switch
+    {
+        404 => ("Page not found", "The address you opened does not exist. Check the link or go back to the simulation.", "file-question"),
+        403 => ("No access", "Your account cannot open this page. Ask an administrator if you need it.", "lock"),
+        401 => ("Session expired", "Sign in again to continue.", "clock"),
+        413 => ("File too large", "Choose at most two Excel files of up to 60 MB each.", "file-x"),
+        _ => ("Something went wrong", "The request could not be completed. Try again; if it keeps failing, contact the app administrator.", "triangle-alert")
+    };
+    ViewData["Title"] = title;
+    ViewData["Nav"] = "error";
 }
-<div class="card empty">
-    @Icons.Get(code == 404 ? "search" : "alert", 32)
-    <h2>@(code == 404 ? "404 · Tidak ditemukan" : $"{code} · Kesalahan server")</h2>
-    <p>Kembali ke halaman utama untuk melanjutkan simulasi.</p>
-    <a class="btn btn-primary" href="~/">Ke editor simulasi</a>
+<div class="center-stage">
+    <section class="state-block">
+        <span class="state-icon">@Icons.Get(icon, 22)</span>
+        <h1 class="state-title">@title</h1>
+        <p class="state-text">@text</p>
+        <p class="state-code">Error @code</p>
+        <div class="state-actions">
+            @if (code == 401) { <a class="btn btn-primary" href="~/masuk">Sign in again</a> }
+            else if (code == 413) { <a class="btn btn-primary" href="~/data?upload=1">Choose another file</a> }
+            else { <a class="btn btn-primary" href="~/simulasi">Go to simulation</a> }
+            @if (code is 500 or >= 501) { <button class="btn btn-secondary" type="button" data-reload>Try again</button> }
+        </div>
+    </section>
 </div>

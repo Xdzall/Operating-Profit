@@ -1,12 +1,15 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OperatingProfit.Web.Models;
 using OperatingProfit.Web.Services;
 
 namespace OperatingProfit.Web.Controllers;
 
-/// <summary>Halaman 3 — Upload data dasar (MP Maps Source).</summary>
-public class DataController(DatasetService datasets) : Controller
+/// <summary>Halaman 3 — Data dasar: upload MP Maps (1 file CU+CS atau 2 file line CU & CS), atau pakai hasil simulasi.</summary>
+public class DataController(DatasetService datasets, SimulationService sims) : Controller
 {
+    private const long MaxFile = 60L * 1024 * 1024;
+
     [HttpGet("/data")]
     public async Task<IActionResult> Index(int? id, CancellationToken ct)
     {
@@ -18,34 +21,74 @@ public class DataController(DatasetService datasets) : Controller
             Datasets = list,
             Active = active,
             Focus = focus,
-            ActiveMonths = active is null ? [] : await datasets.MonthsAsync(active.Id, ct)
+            ActiveMonths = active is null ? [] : await datasets.MonthsAsync(active.Id, ct),
+            Runs = await sims.ListAsync(ct),
+            AvgFx = await datasets.AverageFxAsync(ct)
         };
         return View(vm);
     }
 
     [HttpPost("/data/upload")]
     [ValidateAntiForgeryToken]
-    [RequestSizeLimit(60 * 1024 * 1024)]
-    public async Task<IActionResult> Upload(IFormFile? file, string? notes, CancellationToken ct)
+    [RequestSizeLimit(2 * MaxFile + 5 * 1024 * 1024)]
+    public async Task<IActionResult> Upload(List<IFormFile>? files, string? notes, CancellationToken ct)
     {
-        if (file is null || file.Length == 0)
+        var picked = (files ?? []).Where(f => f is { Length: > 0 }).ToList();
+        if (picked.Count == 0)
         {
-            TempData["Error"] = "Pilih file MP Maps Source (.xlsx) terlebih dahulu.";
+            TempData["Error"] = "Choose an MP Maps Source file (.xlsx) first.";
             return RedirectToAction(nameof(Index));
         }
-        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
-        if (ext is not (".xlsx" or ".xlsm" or ".xls"))
+        if (picked.Count > 2)
         {
-            TempData["Error"] = "Format file harus Excel (.xlsx, .xlsm, atau .xls).";
+            TempData["Error"] = "At most 2 files: one for the CU line and one for the CS line.";
             return RedirectToAction(nameof(Index));
+        }
+        foreach (var f in picked)
+        {
+            var ext = Path.GetExtension(f.FileName).ToLowerInvariant();
+            if (ext is not (".xlsx" or ".xlsm" or ".xls"))
+            {
+                TempData["Error"] = $"\"{f.FileName}\" must be an Excel file (.xlsx, .xlsm or .xls).";
+                return RedirectToAction(nameof(Index));
+            }
+            if (f.Length > MaxFile)
+            {
+                TempData["Error"] = $"\"{f.FileName}\" is larger than 60 MB.";
+                return RedirectToAction(nameof(Index));
+            }
         }
 
-        await using var stream = file.OpenReadStream();
-        var user = User.Identity?.IsAuthenticated == true ? User.Identity.Name! : Environment.UserName;
-        var ds = await datasets.ImportAsync(stream, Path.GetFileName(file.FileName), user, notes, ct);
-        if (ds.HasErrors) TempData["Error"] = "File gagal divalidasi. Lihat daftar masalah di bawah; data tidak diaktifkan.";
-        else TempData["Flash"] = $"Data \"{ds.Name}\" berhasil di-upload dan sekarang menjadi data dasar aktif.";
-        return RedirectToAction(nameof(Index), new { id = ds.Id });
+        var streams = picked.Select(f => (Stream: f.OpenReadStream(), FileName: Path.GetFileName(f.FileName))).ToList();
+        try
+        {
+            var ds = await datasets.ImportAsync(streams, User.DisplayName(), notes, ct);
+            if (ds.HasErrors) TempData["Error"] = "The file failed validation. See the issues below; the data was not activated.";
+            else TempData["Flash"] = $"\"{ds.Name}\" ({ds.Lines}) was uploaded and is now the active base data.";
+            return RedirectToAction(nameof(Index), new { id = ds.Id });
+        }
+        finally
+        {
+            foreach (var s in streams) await s.Stream.DisposeAsync();
+        }
+    }
+
+    /// <summary>Simulasi tersimpan dijadikan data dasar aktif, supaya simulasi berikutnya dibandingkan terhadap hasil itu.</summary>
+    [HttpPost("/data/dari-simulasi")]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DariSimulasi(int runId, string? back, CancellationToken ct)
+    {
+        try
+        {
+            var ds = await datasets.CreateFromRunAsync(runId, User.DisplayName(), ct);
+            TempData["Flash"] = $"\"{ds.Name}\" is now the active base data. New simulations will be compared against it.";
+            return RedirectToAction(nameof(Index), new { id = ds.Id });
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException)
+        {
+            TempData["Error"] = ex.Message;
+            return back == "perbandingan" ? Redirect(Url.Content($"~/perbandingan/{runId}")) : RedirectToAction(nameof(Index));
+        }
     }
 
     [HttpPost("/data/{id:int}/aktifkan")]
@@ -55,7 +98,7 @@ public class DataController(DatasetService datasets) : Controller
         try
         {
             await datasets.ActivateAsync(id, ct);
-            TempData["Flash"] = "Data dasar aktif diganti.";
+            TempData["Flash"] = "Active base data changed.";
         }
         catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException)
         {
@@ -66,12 +109,13 @@ public class DataController(DatasetService datasets) : Controller
 
     [HttpPost("/data/{id:int}/hapus")]
     [ValidateAntiForgeryToken]
+    [Authorize(Policy = "Admin")]
     public async Task<IActionResult> Hapus(int id, CancellationToken ct)
     {
         try
         {
             await datasets.DeleteAsync(id, ct);
-            TempData["Flash"] = "Data dihapus.";
+            TempData["Flash"] = "Data deleted.";
         }
         catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException)
         {

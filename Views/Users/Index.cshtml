@@ -1,0 +1,181 @@
+@model UsersViewModel
+@{
+    ViewData["Title"] = "Users";
+    ViewData["Nav"] = "users";
+    ViewData["PageClass"] = "page-app page-object";
+    var credential = (TempData["Credential"] as string)?.Split('\n');
+    var formUser = TempData["FormUserName"] as string;
+    var formError = formUser is not null ? TempData["Error"] as string : null;
+    if (formError is not null) ViewData["SuppressError"] = true; // shown inside the reopened Create account dialog instead
+    var formRole = TempData["FormRole"] as string ?? AppUser.RoleFinance;
+    var now = DateTime.Now;
+    var tempUsers = Model.Users.Count(u => u.IsActive && u.MustChangePassword);
+    var lockedUsers = Model.Users.Count(u => u.IsActive && u.LockoutEnd is { } l && l > now);
+    var inactiveUsers = Model.Users.Count(u => !u.IsActive);
+    var admins = Model.Users.Count(u => u.Role == AppUser.RoleAdmin);
+    string Initials(string name) => string.Concat(name.Split(' ', '.', '_').Where(s => s.Length > 0).Take(2).Select(s => char.ToUpperInvariant(s[0])));
+}
+
+<div class="oh">
+    <div class="oh-top">
+        <h1 class="oh-title">Users</h1>
+        <span class="oh-fill"></span>
+        <div class="oh-actions"><button class="btn btn-primary" type="button" data-open="createDialog">@Icons.Get("plus", 16) Create account</button></div>
+    </div>
+    <div class="oh-facts">
+        <div class="fact fact-meta"><span class="fact-key">Accounts</span><span class="fact-val">@Model.Users.Count</span></div>
+        <div class="fact fact-meta"><span class="fact-key">Admins</span><span class="fact-val">@admins</span></div>
+        <div class="fact fact-meta"><span class="fact-key">Finance</span><span class="fact-val">@(Model.Users.Count - admins)</span></div>
+        <div class="fact fact-meta"><span class="fact-key">Temporary passwords</span><span class="fact-val @(tempUsers > 0 ? "warn" : "")">@tempUsers</span></div>
+        @if (lockedUsers + inactiveUsers > 0) { <div class="fact fact-meta"><span class="fact-key">Locked or deactivated</span><span class="fact-val">@(lockedUsers + inactiveUsers)</span></div> }
+    </div>
+</div>
+
+<div class="page-body">
+    <div class="filter-bar" data-filter-for="userTable">
+            <div class="input-icon">@Icons.Get("search", 16)<input class="input" type="search" data-f="q" aria-label="Find a person" placeholder="Find a person" /></div>
+            <select class="input" data-f="role" aria-label="Role"><option value="">Role: All</option><option value="@AppUser.RoleAdmin">Admin</option><option value="@AppUser.RoleFinance">Finance</option></select>
+            <select class="input" data-f="status" aria-label="Status"><option value="">Status: All</option><option value="aktif">Active</option><option value="sementara">Temporary password</option><option value="terkunci">Locked</option><option value="nonaktif">Deactivated</option></select>
+                        <span class="toolbar-fill"></span>
+            <span class="toolbar-count"><b data-count-for="userTable">@Model.Users.Count</b> <span data-one="account" data-many="accounts">@(Model.Users.Count == 1 ? "account" : "accounts")</span></span>
+        </div>
+    <section class="panel panel-fill" aria-label="Accounts">
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Accounts table">
+            <table class="tbl tbl-tall" id="userTable">
+                <thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Last sign-in</th><th>Created</th><th class="act-col"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody>
+                @foreach (var u in Model.Users)
+                {
+                    var self = u.Id == Model.CurrentUserId;
+                    var locked = u.LockoutEnd is { } l && l > now;
+                    <tr data-row data-search="@((u.DisplayName + " " + u.UserName).ToLowerInvariant())" data-role="@u.Role" data-status="@(!u.IsActive ? "nonaktif" : locked ? "terkunci" : u.MustChangePassword ? "sementara" : "aktif")">
+                        <td class="stack">
+                            <span class="person"><span class="avatar" aria-hidden="true">@Initials(u.DisplayName)</span>
+                                <span><b class="person-name">@u.DisplayName</b> @if (self) { <span class="tag tag-accent">You</span> }<small>@u.UserName</small></span></span>
+                        </td>
+                        <td>@u.Role</td>
+                        <td>
+                            @if (!u.IsActive) { <span class="tag">Deactivated</span> }
+                            else if (locked) { <span class="tag tag-err">Locked until @u.LockoutEnd!.Value.ToString("HH:mm")</span> }
+                            else if (u.MustChangePassword) { <span class="tag tag-warn">Temporary password</span> }
+                            else { <span class="tag tag-ok">Active</span> }
+                        </td>
+                        <td class="muted">@(u.LastLoginAt is { } d ? Fmt.Date(d) : "Never")</td>
+                        <td class="muted" title="@(string.IsNullOrEmpty(u.CreatedBy) ? null : "by " + u.CreatedBy)">@u.CreatedAt.ToString("d MMM yyyy", new System.Globalization.CultureInfo("en-GB"))</td>
+                        <td class="act-col">
+                            <span class="menu" data-menu>
+                                <button class="icon-btn sm" type="button" data-menu-button aria-haspopup="true" aria-expanded="false" aria-label="Actions for @u.UserName">@Icons.Get("ellipsis", 16)</button>
+                                <span class="menu-panel menu-right" data-menu-panel hidden>
+                                    @if (self)
+                                    {
+                                        <a class="menu-item" href="~/akun/password">@Icons.Get("key-round", 16) Change my password</a>
+                                    }
+                                    else
+                                    {
+                                        <button class="menu-item" type="button" data-role-open data-action="@Url.Content($"~/pengguna/{u.Id}/peran")" data-user="@u.UserName" data-role="@u.Role">@Icons.Get("shield-check", 16) Change role</button>
+                                        <form method="post" action="~/pengguna/@u.Id/reset" data-confirm="Reset the password of @u.UserName? The old password stops working, open sessions are signed out, and you get a temporary password to pass on." data-confirm-title="Reset password" data-confirm-yes="Reset password">
+                                            @Html.AntiForgeryToken()
+                                            <button class="menu-item" type="submit">@Icons.Get("key-round", 16) Reset password</button>
+                                        </form>
+                                        <form method="post" action="~/pengguna/@u.Id/status" data-confirm="@(u.IsActive ? $"Deactivate {u.UserName}? They can no longer sign in and open sessions end. You can activate the account again later." : $"Activate {u.UserName} again? They can sign in with their current password.")" data-confirm-title="@(u.IsActive ? "Deactivate account" : "Activate account")" data-confirm-yes="@(u.IsActive ? "Deactivate" : "Activate")">
+                                            @Html.AntiForgeryToken()
+                                            <input type="hidden" name="active" value="@(u.IsActive ? "false" : "true")" />
+                                            <button class="menu-item" type="submit">@Icons.Get(u.IsActive ? "user-x" : "user-check", 16) @(u.IsActive ? "Deactivate" : "Activate")</button>
+                                        </form>
+                                        <hr class="menu-sep" />
+                                        <form method="post" action="~/pengguna/@u.Id/hapus" data-confirm="Delete the account @u.UserName for good? Their saved simulations stay, but the account cannot be restored." data-confirm-title="Delete account" data-confirm-yes="Delete account" data-confirm-type="@u.UserName">
+                                            @Html.AntiForgeryToken()
+                                            <button class="menu-item danger" type="submit">@Icons.Get("trash-2", 16) Delete account</button>
+                                        </form>
+                                    }
+                                </span>
+                            </span>
+                        </td>
+                    </tr>
+                }
+                <tr class="empty-row hidden"><td colspan="6">No accounts match. Change the search or clear the filters.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+<dialog class="dialog" id="createDialog" aria-labelledby="createTitle" @(formError is not null ? "data-autoopen" : "")>
+    <form method="post" action="~/pengguna">
+        @Html.AntiForgeryToken()
+        <div class="dialog-head"><h2 id="createTitle">Create account</h2>
+            <button class="icon-btn" type="button" data-close aria-label="Close">@Icons.Get("x", 16)</button></div>
+        <div class="dialog-body">
+            @if (formError is not null)
+            {
+                <div class="inline-alert inline-alert-err" role="alert">@Icons.Get("circle-alert", 16)<span>@formError</span></div>
+            }
+            <div class="field-row">
+                <label class="field"><span class="field-label">Username</span>
+                    <input class="input" name="userName" value="@formUser" autocapitalize="none" spellcheck="false" minlength="3" maxlength="60" pattern="[A-Za-z0-9._\-]+" required placeholder="budi.santoso" title="3–60 letters, digits, dot, underscore or hyphen" aria-invalid="@(formError is not null ? "true" : null)" autofocus />
+                </label>
+                <label class="field"><span class="field-label">Display name</span>
+                    <input class="input" name="displayName" value="@TempData["FormDisplayName"]" maxlength="100" placeholder="Budi Santoso" />
+                </label>
+            </div>
+            <fieldset class="field fieldset-plain">
+                <legend class="field-label">Role</legend>
+                <div class="role-cards">
+                    <label class="role-card"><input type="radio" name="role" value="@AppUser.RoleFinance" checked="@(formRole != AppUser.RoleAdmin)" /><span><b>Finance</b><small>Simulate, compare, upload base data</small></span></label>
+                    <label class="role-card"><input type="radio" name="role" value="@AppUser.RoleAdmin" checked="@(formRole == AppUser.RoleAdmin)" /><span><b>Admin</b><small>Everything, plus user accounts</small></span></label>
+                </div>
+            </fieldset>
+            <label class="field"><span class="field-label">First password <small>optional</small></span>
+                <input class="input" name="password" type="password" autocomplete="new-password" minlength="@UserService.MinPasswordLength" maxlength="128" placeholder="Generate one for me" />
+            </label>
+        </div>
+        <div class="dialog-foot">
+            <button class="btn btn-secondary" type="button" data-close>Cancel</button>
+            <button class="btn btn-primary" type="submit" data-busy-label="Creating…">Create account</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="dialog dialog-sm" id="roleDialog" aria-labelledby="roleTitle">
+    <form method="post" action="" id="roleForm">
+        @Html.AntiForgeryToken()
+        <div class="dialog-head"><h2 id="roleTitle">Change role</h2>
+            <button class="icon-btn" type="button" data-close aria-label="Close">@Icons.Get("x", 16)</button></div>
+        <div class="dialog-body">
+            <div class="role-cards">
+                <label class="role-card"><input type="radio" name="role" value="@AppUser.RoleFinance" /><span><b>Finance</b><small>Simulate, compare, upload base data</small></span></label>
+                <label class="role-card"><input type="radio" name="role" value="@AppUser.RoleAdmin" /><span><b>Admin</b><small>Everything, plus user accounts</small></span></label>
+            </div>
+            <p class="dialog-text" id="roleNote"></p>
+        </div>
+        <div class="dialog-foot">
+            <button class="btn btn-secondary" type="button" data-close>Cancel</button>
+            <button class="btn btn-primary" type="submit" id="roleSave" data-busy-label="Saving…">Save role</button>
+        </div>
+    </form>
+</dialog>
+
+@if (credential is { Length: 4 })
+{
+    <dialog class="dialog dialog-sm" id="credDialog" aria-labelledby="credTitle" data-autoopen>
+        <div class="dialog-head"><h2 id="credTitle">Temporary password</h2>
+            <button class="icon-btn" type="button" data-close aria-label="Close">@Icons.Get("x", 16)</button></div>
+        <div class="dialog-body">
+            <p class="dialog-text">Give these details to @credential[2]. This is the only time the password is shown; they must change it at their first sign-in.</p>
+            <dl class="cred">
+                <div><dt>Username</dt><dd>@credential[0]</dd></div>
+                <div><dt>Password</dt><dd class="secret">@credential[1]</dd></div>
+                <div><dt>Role</dt><dd>@credential[3]</dd></div>
+            </dl>
+            <p class="cell-sub" id="copyStatus" role="status"></p>
+        </div>
+        <div class="dialog-foot">
+            <button class="btn btn-secondary" type="button" data-copy="Username: @credential[0]&#10;Password: @credential[1]">@Icons.Get("copy", 16) <span data-copy-label>Copy both</span></button>
+            <button class="btn btn-primary" type="button" data-close>Done</button>
+        </div>
+    </dialog>
+}
+
+@section Scripts {
+    <script src="~/js/users.js" asp-append-version="true"></script>
+}

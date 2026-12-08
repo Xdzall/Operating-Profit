@@ -1,0 +1,29 @@
+@model SetupViewModel
+@{
+    ViewData["Title"] = "Create the first admin";
+    Layout = "_AuthLayout";
+}
+<h1 class="auth-title">Create the first admin</h1>
+<p class="auth-lead">No accounts exist yet. This admin creates the Finance accounts.</p>
+<form class="auth-form" method="post" action="~/setup">
+    @Html.AntiForgeryToken()
+    @if (Model.Error is not null)
+    {
+        <div class="inline-alert inline-alert-err" role="alert">@Icons.Get("circle-alert", 16)<span>@Model.Error</span></div>
+    }
+    <div class="field-row">
+        <label class="field"><span class="field-label">Username</span>
+            <input class="input" name="UserName" value="@Model.UserName" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="60" pattern="[A-Za-z0-9._\-]+" required autofocus title="3–60 letters, digits, dot, underscore or hyphen" />
+        </label>
+        <label class="field"><span class="field-label">Display name</span>
+            <input class="input" name="DisplayName" value="@Model.DisplayName" maxlength="100" placeholder="Finance Admin" />
+        </label>
+    </div>
+    <label class="field"><span class="field-label">Password <small>at least @UserService.MinPasswordLength characters</small></span>
+        <input class="input" name="Password" type="password" autocomplete="new-password" minlength="@UserService.MinPasswordLength" required />
+    </label>
+    <label class="field"><span class="field-label">Repeat password</span>
+        <input class="input" name="Confirm" type="password" autocomplete="new-password" minlength="@UserService.MinPasswordLength" required />
+    </label>
+    <button class="btn btn-primary btn-block" type="submit">Create admin and sign in</button>
+</form>
