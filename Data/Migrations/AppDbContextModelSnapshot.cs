@@ -94,6 +94,13 @@ namespace OperatingProfit.Web.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)")
+                        .HasDefaultValue("");
+
                     b.Property<string>("Customer")
                         .IsRequired()
                         .HasMaxLength(60)
@@ -102,8 +109,27 @@ namespace OperatingProfit.Web.Data.Migrations
                     b.Property<int>("DatasetId")
                         .HasColumnType("int");
 
+                    b.Property<double>("Depreciation")
+                        .HasColumnType("float");
+
+                    b.Property<double>("DomTrans")
+                        .HasColumnType("float");
+
                     b.Property<double>("Dse")
                         .HasColumnType("float");
+
+                    b.Property<double>("DseFixedTotal")
+                        .HasColumnType("float");
+
+                    b.Property<double>("DseOthers")
+                        .HasColumnType("float");
+
+                    b.Property<double>("ExportCharge")
+                        .HasColumnType("float");
+
+                    b.PrimitiveCollection<string>("FixedDetail")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<double>("FixedOther")
                         .HasColumnType("float");
@@ -115,13 +141,34 @@ namespace OperatingProfit.Web.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<double>("HeadOffice")
+                        .HasColumnType("float");
+
+                    b.Property<double>("ImportCharge")
+                        .HasColumnType("float");
+
                     b.Property<double>("ImportRatio")
+                        .HasColumnType("float");
+
+                    b.Property<double>("IncDecFixed")
+                        .HasColumnType("float");
+
+                    b.Property<double>("IndirectLabor")
                         .HasColumnType("float");
 
                     b.Property<bool>("IsService")
                         .HasColumnType("bit");
 
                     b.Property<double>("Labor")
+                        .HasColumnType("float");
+
+                    b.Property<double>("Logistic")
+                        .HasColumnType("float");
+
+                    b.Property<double>("MatLocal")
+                        .HasColumnType("float");
+
+                    b.Property<double>("MatOthers")
                         .HasColumnType("float");
 
                     b.Property<double>("MatUsd")
@@ -135,8 +182,14 @@ namespace OperatingProfit.Web.Data.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("nvarchar(60)");
 
+                    b.Property<double>("Moh")
+                        .HasColumnType("float");
+
                     b.Property<int>("MonthNo")
                         .HasColumnType("int");
+
+                    b.Property<double>("Moulding")
+                        .HasColumnType("float");
 
                     b.Property<double>("OpUnit")
                         .HasColumnType("float");
@@ -144,10 +197,20 @@ namespace OperatingProfit.Web.Data.Migrations
                     b.Property<double>("Price")
                         .HasColumnType("float");
 
+                    b.Property<double>("PriceUsd")
+                        .HasColumnType("float");
+
                     b.Property<string>("ProductKey")
                         .IsRequired()
                         .HasMaxLength(60)
                         .HasColumnType("nvarchar(60)");
+
+                    b.Property<string>("ProductLine")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("");
 
                     b.Property<double>("Qty")
                         .HasColumnType("float");
@@ -156,6 +219,19 @@ namespace OperatingProfit.Web.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
+
+                    b.Property<double>("Royalty")
+                        .HasColumnType("float");
+
+                    b.Property<string>("RoyaltyType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("nvarchar(8)")
+                        .HasDefaultValue("");
+
+                    b.Property<double>("SalesPromo")
+                        .HasColumnType("float");
 
                     b.Property<string>("Series")
                         .IsRequired()
@@ -170,10 +246,19 @@ namespace OperatingProfit.Web.Data.Migrations
                     b.Property<int>("SourceRow")
                         .HasColumnType("int");
 
+                    b.Property<double>("Spoilage")
+                        .HasColumnType("float");
+
+                    b.Property<double>("Sut")
+                        .HasColumnType("float");
+
                     b.Property<string>("UnitType")
                         .IsRequired()
                         .HasMaxLength(8)
                         .HasColumnType("nvarchar(8)");
+
+                    b.Property<double>("Warranty")
+                        .HasColumnType("float");
 
                     b.HasKey("Id");
 
@@ -303,7 +388,14 @@ namespace OperatingProfit.Web.Data.Migrations
                     b.Property<int>("DatasetId")
                         .HasColumnType("int");
 
+                    b.PrimitiveCollection<string>("FixedRates")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<double>("FxBase")
+                        .HasColumnType("float");
+
+                    b.Property<double>("FxYen")
                         .HasColumnType("float");
 
                     b.Property<double>("ImportRatio")

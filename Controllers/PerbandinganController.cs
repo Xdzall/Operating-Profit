@@ -34,7 +34,7 @@ public class PerbandinganController(SimulationService sims) : Controller
         return View(vm);
     }
 
-    /// <summary>Unduh file Excel bersusunan MP Maps berisi data sesudah simulasi.</summary>
+    /// <summary>Unduh file Excel bersusunan data dasar berisi data sesudah simulasi.</summary>
     [HttpGet("/perbandingan/{id:int}/unduh")]
     public async Task<IActionResult> Unduh(int id, CancellationToken ct)
     {

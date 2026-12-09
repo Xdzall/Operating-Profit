@@ -57,11 +57,11 @@
   // ---------- Catalogue: sets (combined view) and units (per-unit view) ----------
   const sets = data.products.map(p => ({
     k: p.k, kind: p.t === 'Set' ? 'set' : 'model', tag: p.t === 'Set' ? 'SET' : 'MODEL', sub: p.m,
-    s: p.s, c: p.c, r: p.r, q: p.q, u: p.u, sa: p.sa, members: p.t === 'Set' ? (p.mem || []) : []
+    s: p.s, c: p.c, r: p.r, q: p.q, u: p.u, sa: p.sa, pr: p.pr || [], members: p.t === 'Set' ? (p.mem || []) : []
   }));
   const units = data.models.map(m => ({
     k: m.k, kind: m.t === 'CU' ? 'cu' : m.t === 'CS' ? 'cs' : 'model', tag: m.t === 'Lain' ? 'MODEL' : m.t,
-    sub: m.set ? 'Set ' + m.set : 'Single model', s: m.s, c: m.c, r: m.r, q: m.q, u: m.q, sa: m.sa, set: m.set || '', members: []
+    sub: m.set ? 'Set ' + m.set : 'Single model', s: m.s, c: m.c, r: m.r, q: m.q, u: m.q, sa: m.sa, pr: m.pr || [], set: m.set || '', members: []
   }));
   const unitByCode = new Map(units.map(u => [K(u.k), u]));
   const setItems = sets.filter(s => s.kind === 'set');
@@ -280,7 +280,13 @@
     buildFacets();
   }
 
-  function avgPrice(p) { const u = sumPeriod(p.u); return u ? sumPeriod(p.sa) * 1e6 / u : 0; }
+  function avgPrice(p) {
+    const u = sumPeriod(p.u);
+    if (u) return sumPeriod(p.sa) * 1e6 / u;
+    // No sales qty in the period: the price per unit in the base data still applies.
+    const list = p.pr.filter((v, i) => inPeriod(i) && v);
+    return list.length ? list.reduce((a, v) => a + v, 0) / list.length : 0;
+  }
   const qtySim = (q, ch) => q.reduce((a, v, i) => a + (inPeriod(i) ? Math.max(0, v + qtyAt(ch, i)) : 0), 0);
   const qtyDelta = (p, ch) => qtySim(p.q, ch) - sumPeriod(p.q);
 
@@ -415,7 +421,7 @@
   }
   document.querySelectorAll('#productTable th[data-sort] button').forEach(b => b.addEventListener('click', () => {
     const key = b.closest('th').dataset.sort;
-    // A click cycles ascending, descending, then back to the MP Maps order.
+    // A click cycles ascending, descending, then back to the base data order.
     if (sortKey !== key) { sortKey = key; sortDir = 1; } else if (sortDir > 0) sortDir = -1; else sortKey = '';
     applySort();
   }));

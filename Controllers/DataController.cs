@@ -5,7 +5,7 @@ using OperatingProfit.Web.Services;
 
 namespace OperatingProfit.Web.Controllers;
 
-/// <summary>Halaman 3 — Data dasar: upload MP Maps (1 file CU+CS atau 2 file line CU & CS), atau pakai hasil simulasi.</summary>
+/// <summary>Halaman 3 — Data dasar: upload file data dasar (1 file CU+CS atau 2 file line CU & CS), atau pakai hasil simulasi.</summary>
 public class DataController(DatasetService datasets, SimulationService sims) : Controller
 {
     private const long MaxFile = 60L * 1024 * 1024;
@@ -36,7 +36,7 @@ public class DataController(DatasetService datasets, SimulationService sims) : C
         var picked = (files ?? []).Where(f => f is { Length: > 0 }).ToList();
         if (picked.Count == 0)
         {
-            TempData["Error"] = "Choose an MP Maps Source file (.xlsx) first.";
+            TempData["Error"] = "Choose a base data file (.xlsx) first.";
             return RedirectToAction(nameof(Index));
         }
         if (picked.Count > 2)

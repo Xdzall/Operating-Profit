@@ -4,13 +4,16 @@ using OperatingProfit.Web.Data;
 
 namespace OperatingProfit.Web.Services;
 
-/// <summary>Produk di editor mode gabung: set CU+CS (kunci = nama tanpa prefix) atau model tunggal. Qty & sales dasar per bulan (indeks 0 = Apr).</summary>
+/// <summary>
+/// Produk di editor mode gabung: set CU+CS (kunci = nama tanpa prefix) atau model tunggal. Qty & sales dasar per bulan (indeks 0 = Apr).
+/// PriceMonth = harga per unit di data dasar (rata-rata unit anggota set), tetap ada walau qty bulan itu 0.
+/// </summary>
 public sealed record ProductInfo(string Key, string Type, string Series, string Customer, string Region, string Models,
-    double[] QtyMonth, double[] UnitsMonth, double[] SalesMonth, List<string> Members);
+    double[] QtyMonth, double[] UnitsMonth, double[] SalesMonth, List<string> Members, double[] PriceMonth);
 
-/// <summary>Model di editor mode pisah: satu unit CU, CS, atau model tunggal.</summary>
+/// <summary>Model di editor mode pisah: satu unit CU, CS, atau model tunggal. PriceMonth = harga per unit di data dasar.</summary>
 public sealed record ModelInfo(string Code, string UnitType, string SetKey, string Series, string Customer, string Region,
-    double[] QtyMonth, double[] SalesMonth);
+    double[] QtyMonth, double[] SalesMonth, double[] PriceMonth);
 
 /// <summary>Dataset yang sudah dimuat ke memori untuk simulasi.</summary>
 public sealed record ActiveData(Dataset Dataset, List<CostRow> Rows, Dictionary<int, double> FxBase, List<DatasetMonth> Months,
@@ -31,11 +34,11 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
 
     public static void InvalidateSidebar(IMemoryCache cache) => cache.Remove(SidebarKey);
 
-    /// <summary>Upload 1 file (CU + CS) atau 2 file (line CU dan line CS) yang digabung menjadi satu data dasar.</summary>
+    /// <summary>Upload 1 file data dasar (CU + CS) atau 2 file (line CU dan line CS) yang digabung menjadi satu data dasar.</summary>
     public async Task<Dataset> ImportAsync(IReadOnlyList<(Stream Stream, string FileName)> files, string user, string? notes, CancellationToken ct = default)
     {
         if (files.Count is < 1 or > 2) throw new InvalidOperationException("Upload 1 file (CU + CS) or 2 files (CU line and CS line).");
-        var parts = files.Select(f => (f.FileName, MpMapsImporter.Read(f.Stream))).ToList();
+        var parts = files.Select(f => (f.FileName, BaseDataImporter.Read(f.Stream))).ToList();
         var result = DatasetBuilder.Merge(parts);
 
         var names = files.Select(f => Path.GetFileNameWithoutExtension(f.FileName)).ToList();
@@ -80,7 +83,7 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
         };
         var zero = sim.ZeroQtyWithFixed.Select(r => r.ModelCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (zero.Count > 0)
-            issues.Add(new DatasetIssue { Severity = "Info", Code = "ZERO_QTY", Message = $"{zero.Count} models now have qty 0; non-labor fixed cost is still counted: {string.Join(", ", zero.Take(6))}{(zero.Count > 6 ? ", …" : "")}" });
+            issues.Add(new DatasetIssue { Severity = "Info", Code = "ZERO_QTY", Message = $"{zero.Count} models now have qty 0; their non-labour fixed cost and fixed DSE are still counted: {string.Join(", ", zero.Take(6))}{(zero.Count > 6 ? ", …" : "")}" });
 
         var ds = new Dataset
         {
@@ -192,9 +195,12 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
             var qty = new double[12];
             var units = new double[12];
             var sales = new double[12];
+            var price = new double[12];
+            var priceN = new int[12];
             foreach (var r in g)
             {
                 var k = r.MonthNo - 1;
+                if (r.Price != 0) { price[k] += r.Price; priceN[k]++; }
                 units[k] += r.Qty;
                 sales[k] += r.Qty * r.Price / 1e6;
                 // Qty set dihitung dari unit CU (atau CS bila set hanya punya CS).
@@ -202,7 +208,8 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
             }
             var members = g.Select(r => r.ModelCode).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x).ToList();
             var models = isSet ? string.Join(" + ", g.Select(r => r.UnitType).Where(t => t is "CU" or "CS").Distinct().OrderByDescending(x => x)) : "Single model";
-            list.Add(new ProductInfo(g.Key, isSet ? "Set" : "Model", first.Series, first.Customer, first.Region, models, qty, units, sales, members));
+            for (var k = 0; k < 12; k++) price[k] = priceN[k] > 0 ? price[k] / priceN[k] : 0;
+            list.Add(new ProductInfo(g.Key, isSet ? "Set" : "Model", first.Series, first.Customer, first.Region, models, qty, units, sales, members, price));
         }
         return list;
     }
@@ -215,13 +222,15 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
             var first = g.First();
             var qty = new double[12];
             var sales = new double[12];
+            var price = new double[12];
             foreach (var r in g)
             {
                 qty[r.MonthNo - 1] += r.Qty;
                 sales[r.MonthNo - 1] += r.Qty * r.Price / 1e6;
+                if (r.Price != 0) price[r.MonthNo - 1] = r.Price;
             }
             list.Add(new ModelInfo(g.Key, first.UnitType, first.UnitType is "CU" or "CS" ? first.ProductKey : "",
-                first.Series, first.Customer, first.Region, qty, sales));
+                first.Series, first.Customer, first.Region, qty, sales, price));
         }
         // Urut per set lalu CU sebelum CS, supaya pasangan unit berdekatan.
         return list.OrderBy(m => m.SetKey.Length > 0 ? m.SetKey : m.Code, StringComparer.OrdinalIgnoreCase)

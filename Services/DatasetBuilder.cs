@@ -7,8 +7,8 @@ namespace OperatingProfit.Web.Services;
 /// <summary>Baris dan header bulan hasil simulasi, dalam bentuk data dasar (nilai per unit IDR).</summary>
 public sealed record SimulatedData(List<CostRow> Rows, List<DatasetMonth> Months)
 {
-    /// <summary>Model yang qty simulasinya 0 tetapi masih menanggung fixed non-labor (tidak bisa dinyatakan per unit di Excel).</summary>
-    public List<CostRow> ZeroQtyWithFixed => Rows.Where(r => r.Qty == 0 && Math.Abs(r.FixedTotal) > 0.5).ToList();
+    /// <summary>Model yang qty simulasinya 0 tetapi masih menanggung fixed cost / DSE fixed (tidak bisa dinyatakan per unit di Excel).</summary>
+    public List<CostRow> ZeroQtyWithFixed => Rows.Where(r => r.Qty == 0 && Math.Abs(r.FixedTotal + r.DseFixedTotal) > 0.5).ToList();
 }
 
 public static class DatasetBuilder
@@ -22,6 +22,7 @@ public static class DatasetBuilder
     public static SimulatedData FromSimulation(IReadOnlyList<CostRow> rows, IReadOnlyList<DatasetMonth> months, SimulationInput p)
     {
         var fxBase = months.ToDictionary(m => m.MonthNo, m => m.FxBase);
+        var variableDetail = BaseFormat.FixedDetail.Select(d => d.Variable).ToArray();
         var outRows = new List<CostRow>(rows.Count);
         foreach (var r in rows)
         {
@@ -29,15 +30,38 @@ public static class DatasetBuilder
             var fxS = SimulationEngine.FxUsed(p, r.MonthNo, fxB);
             var ch = SimulationEngine.InPeriod(p, r.MonthNo) ? SimulationEngine.ChangeFor(p, r) : null;
             var s = SimulationEngine.SimulateRow(r, ch, fxB, fxS);
+
+            // Pos yang ikut harga dihitung ulang; pos fixed = total tetap ÷ qty simulasi.
+            var priceFactor = r.Price != 0 ? s.Price / r.Price : 1;
             var fixedUnit = s.Qty > 0 ? r.FixedTotal / s.Qty : 0;
+            var fixedScale = r.FixedOther != 0 ? fixedUnit / r.FixedOther : 0;
+            var dseFixedUnit = s.Qty > 0 ? r.DseFixedTotal / s.Qty : 0;
+            var dseFixedBase = r.Warranty + r.DseOthers;
+            var warranty = dseFixedBase != 0 ? dseFixedUnit * r.Warranty / dseFixedBase : 0;
+            var royaltyFixed = string.Equals(r.RoyaltyType, "C", StringComparison.OrdinalIgnoreCase);
+            var salesPromo = r.SalesPromo * priceFactor;
+            var royalty = royaltyFixed ? r.Royalty : r.Royalty * priceFactor;
+            var exportCharge = r.ExportCharge * priceFactor;
+            // DSE variable lain (logistic, dan DSE lama tanpa rincian) tetap per unit.
+            var dseOtherVar = s.DseVar - salesPromo - royalty - exportCharge;
+
             outRows.Add(new CostRow
             {
                 MonthNo = r.MonthNo, SourceRow = r.SourceRow, SourcePart = r.SourcePart,
                 ModelCode = r.ModelCode, UnitType = r.UnitType, ProductKey = r.ProductKey, GroupCode = r.GroupCode,
-                Series = r.Series, Customer = r.Customer, Region = r.Region, IsService = r.IsService,
-                Qty = s.Qty, Price = s.Price, MatUsd = s.MatUsd, ImportRatio = r.ImportRatio, Material = s.Material,
-                Dse = r.Dse, Labor = r.Labor, FixedOther = fixedUnit, FixedTotal = r.FixedTotal,
-                OpUnit = s.Price - s.Material - r.Dse - r.Labor - fixedUnit
+                Series = r.Series, Category = r.Category, ProductLine = r.ProductLine, RoyaltyType = r.RoyaltyType,
+                Customer = r.Customer, Region = r.Region, IsService = r.IsService,
+                Qty = s.Qty, Price = s.Price, PriceUsd = s.PriceUsd,
+                MatUsd = s.MatUsd, MatLocal = r.MatLocal, ImportCharge = r.ImportCharge * priceFactor,
+                DomTrans = r.DomTrans, Spoilage = r.Spoilage, MatOthers = r.MatOthers, ImportRatio = r.ImportRatio, Material = s.Material,
+                SalesPromo = salesPromo, Royalty = royalty, Logistic = dseOtherVar, ExportCharge = exportCharge,
+                Warranty = warranty, DseOthers = dseFixedUnit - warranty, Dse = s.DseVar + dseFixedUnit,
+                Labor = r.Labor, IndirectLabor = r.IndirectLabor * fixedScale, Moh = r.Moh * fixedScale,
+                Depreciation = r.Depreciation * fixedScale, Moulding = r.Moulding * fixedScale, HeadOffice = r.HeadOffice * fixedScale,
+                IncDecFixed = r.IncDecFixed * fixedScale,
+                FixedDetail = r.FixedDetail.Select((v, i) => i < variableDetail.Length && variableDetail[i] ? v : v * fixedScale).ToArray(),
+                Sut = r.Sut, FixedOther = fixedUnit, FixedTotal = r.FixedTotal, DseFixedTotal = r.DseFixedTotal,
+                OpUnit = s.Price - s.Material - s.DseVar - dseFixedUnit - r.Labor - fixedUnit
             });
         }
 
@@ -48,10 +72,12 @@ public static class DatasetBuilder
             {
                 MonthNo = m.MonthNo,
                 FxBase = SimulationEngine.FxUsed(p, m.MonthNo, m.FxBase),
+                FxYen = m.FxYen,
                 ImportRatio = m.ImportRatio,
+                FixedRates = m.FixedRates,
                 TotalQty = mr.Where(r => !r.IsService).Sum(r => r.Qty),
                 TotalSales = mr.Sum(r => r.Qty * r.Price) / M,
-                TotalOp = mr.Sum(r => r.Qty * (r.Price - r.Material - r.Dse - r.Labor) - r.FixedTotal) / M
+                TotalOp = mr.Sum(r => r.Qty * (r.Price - r.Material - r.DseVariable - r.Labor) - r.FixedTotal - r.DseFixedTotal) / M
             };
         }).ToList();
 
@@ -71,7 +97,7 @@ public static class DatasetBuilder
     }
 
     /// <summary>
-    /// Menggabungkan 1–2 file MP Maps (mis. line CU dan line CS) menjadi satu data dasar.
+    /// Menggabungkan 1–2 file data dasar (mis. line CU dan line CS) menjadi satu data dasar.
     /// Kurs dasar tiap bulan harus sama di semua file; model yang sama di dua file hanya diambil dari file pertama.
     /// </summary>
     public static ImportResult Merge(IReadOnlyList<(string FileName, ImportResult Result)> files)
@@ -97,7 +123,7 @@ public static class DatasetBuilder
                 {
                     months[m.MonthNo] = new DatasetMonth
                     {
-                        MonthNo = m.MonthNo, FxBase = m.FxBase, ImportRatio = m.ImportRatio,
+                        MonthNo = m.MonthNo, FxBase = m.FxBase, FxYen = m.FxYen, ImportRatio = m.ImportRatio, FixedRates = m.FixedRates,
                         TotalQty = m.TotalQty, TotalSales = m.TotalSales, TotalOp = m.TotalOp
                     };
                     continue;

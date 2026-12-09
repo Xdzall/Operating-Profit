@@ -59,12 +59,12 @@
                             <span class="menu-meta">@(side.Source == Dataset.SourceSimulation ? "From a simulation" : "Uploaded") @Fmt.Date(side.UploadedAt!.Value)</span>
                         </div>
                         <a class="menu-item" href="~/data">@Icons.Get("file-spreadsheet", 15) Manage versions</a>
-                        <a class="menu-item" href="~/data?upload=1">@Icons.Get("upload", 15) Upload MP Maps</a>
+                        <a class="menu-item" href="~/data?upload=1">@Icons.Get("upload", 15) Upload base data</a>
                     }
                     else
                     {
-                        <div class="menu-head"><b>No base data yet</b><span class="menu-meta">Upload an MP Maps file to start.</span></div>
-                        <a class="menu-item" href="~/data?upload=1">@Icons.Get("upload", 15) Upload MP Maps</a>
+                        <div class="menu-head"><b>No base data yet</b><span class="menu-meta">Upload a base data file to start.</span></div>
+                        <a class="menu-item" href="~/data?upload=1">@Icons.Get("upload", 15) Upload base data</a>
                     }
                 </div>
             </div>
