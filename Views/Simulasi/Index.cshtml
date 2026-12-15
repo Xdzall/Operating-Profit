@@ -12,8 +12,8 @@
         <section class="state-block">
             <span class="state-icon">@Icons.Get("database", 22)</span>
             <h1 class="state-title">No base data yet</h1>
-            <p class="state-text">Upload an MP Maps Source file to start simulating operating profit.</p>
-            <div class="state-actions"><a class="btn btn-primary" href="~/data?upload=1">@Icons.Get("upload", 16) Upload MP Maps</a></div>
+            <p class="state-text">Upload a base data file to start simulating operating profit.</p>
+            <div class="state-actions"><a class="btn btn-primary" href="~/data?upload=1">@Icons.Get("upload", 16) Upload base data</a></div>
         </section>
     </div>
     return;
@@ -26,8 +26,8 @@
         userId = User.UserId(),
         urls = new { preview = Url.Content("~/simulasi/preview"), generate = Url.Content("~/simulasi/generate"), recommend = Url.Content("~/simulasi/rekomendasi") },
         months = Enumerable.Range(1, 12).Select(n => new { no = n, name = Fmt.Month(n), fx = d.FxBase.GetValueOrDefault(n) }),
-        products = d.Products.Select(p => new { k = p.Key, t = p.Type, s = p.Series, c = p.Customer, r = p.Region, m = p.Models, q = p.QtyMonth, u = p.UnitsMonth, sa = p.SalesMonth, mem = p.Members }),
-        models = d.Models.Select(m => new { k = m.Code, t = m.UnitType, set = m.SetKey, s = m.Series, c = m.Customer, r = m.Region, q = m.QtyMonth, sa = m.SalesMonth }),
+        products = d.Products.Select(p => new { k = p.Key, t = p.Type, s = p.Series, c = p.Customer, r = p.Region, m = p.Models, q = p.QtyMonth, u = p.UnitsMonth, sa = p.SalesMonth, pr = p.PriceMonth, mem = p.Members }),
+        models = d.Models.Select(m => new { k = m.Code, t = m.UnitType, set = m.SetKey, s = m.Series, c = m.Customer, r = m.Region, q = m.QtyMonth, sa = m.SalesMonth, pr = m.PriceMonth }),
         initial = Model.Initial is null ? null : new
         {
             monthStart = Model.Initial.MonthStart,
@@ -85,7 +85,7 @@
             </button>
             <div class="menu-panel rate-panel" data-menu-panel role="dialog" aria-label="Exchange rate, IDR per USD" hidden>
                 <div class="radio-list" role="radiogroup" aria-label="Exchange rate source">
-                    <label class="radio-opt"><input type="radio" name="fxMode" value="base" /><span><b>Base rate per month</b><small>Uses the rate in the MP Maps file</small></span></label>
+                    <label class="radio-opt"><input type="radio" name="fxMode" value="base" /><span><b>Base rate per month</b><small>Uses the USD rate in the base data file</small></span></label>
                     <label class="radio-opt"><input type="radio" name="fxMode" value="one" /><span><b>One rate for every month</b><small>Type one IDR / USD rate</small></span></label>
                     <div class="radio-extra" id="fxOneBox">
                         <input class="input num" id="fxGlobal" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 16.500" aria-label="Exchange rate for every month, IDR per USD" />
@@ -127,8 +127,8 @@
                 <h2 class="help-title">How the simulation is calculated</h2>
                 <dl class="help-list">
                     <div><dt>Sales amount</dt><dd>Simulated qty × simulated price, per month</dd></div>
-                    <div><dt>Material and import</dt><dd>Cost per unit from MP Maps × simulated qty</dd></div>
-                    <div><dt>Exchange rate</dt><dd>USD costs converted with the rate you set</dd></div>
+                    <div><dt>Material and import</dt><dd>Cost per unit from the base data × simulated qty</dd></div>
+                    <div><dt>Exchange rate</dt><dd>USD prices (export) and USD material converted with the rate you set</dd></div>
                     <div><dt>Operating profit</dt><dd>Marginal profit − labour, overhead and fixed cost</dd></div>
                     <div><dt>Changing a value</dt><dd>↑ ↓ or mouse wheel: price 0,1% per step, qty 1 unit. Shift: ×10</dd></div>
                 </dl>
@@ -184,7 +184,7 @@
                         <th class="sortable col-gain" data-rsort="gp" aria-sort="none" title="Δ operating profit if only the price test is applied to this model, million IDR"><button type="button"><span id="recPriceHead">OP gain, price</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
                         <th class="sortable num" data-rsort="op" aria-sort="none" title="Operating profit of this model in the period without changes, million IDR"><button type="button"><span>OP now</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
                         <th class="sortable num" data-rsort="pct" aria-sort="none" title="OP now ÷ sales amount"><button type="button"><span>OP %</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
-                        <th class="num" title="Δ operating profit from the values you entered, million IDR">Your Δ OP</th>
+                        <th class="num" title="Change in operating profit of this model from every value entered, same as Δ OP in the manual grid (includes its shifted share of fixed cost), million IDR">Your Δ OP</th>
                         <th class="sortable num" data-rsort="qty" aria-sort="none"><button type="button"><span>Base qty</span>@Icons.Get("arrow-down", 14, "sort-ic")</button></th>
                         <th class="num col-edit" title="± units per month">Δ qty / mo</th>
                         <th class="num col-edit" title="± % of the base sales price">Δ price</th>

@@ -57,11 +57,11 @@
   // ---------- Catalogue: sets (combined view) and units (per-unit view) ----------
   const sets = data.products.map(p => ({
     k: p.k, kind: p.t === 'Set' ? 'set' : 'model', tag: p.t === 'Set' ? 'SET' : 'MODEL', sub: p.m,
-    s: p.s, c: p.c, r: p.r, q: p.q, u: p.u, sa: p.sa, members: p.t === 'Set' ? (p.mem || []) : []
+    s: p.s, c: p.c, r: p.r, q: p.q, u: p.u, sa: p.sa, pr: p.pr || [], members: p.t === 'Set' ? (p.mem || []) : []
   }));
   const units = data.models.map(m => ({
     k: m.k, kind: m.t === 'CU' ? 'cu' : m.t === 'CS' ? 'cs' : 'model', tag: m.t === 'Lain' ? 'MODEL' : m.t,
-    sub: m.set ? 'Set ' + m.set : 'Single model', s: m.s, c: m.c, r: m.r, q: m.q, u: m.q, sa: m.sa, set: m.set || '', members: []
+    sub: m.set ? 'Set ' + m.set : 'Single model', s: m.s, c: m.c, r: m.r, q: m.q, u: m.q, sa: m.sa, pr: m.pr || [], set: m.set || '', members: []
   }));
   const unitByCode = new Map(units.map(u => [K(u.k), u]));
   const setItems = sets.filter(s => s.kind === 'set');
@@ -280,7 +280,13 @@
     buildFacets();
   }
 
-  function avgPrice(p) { const u = sumPeriod(p.u); return u ? sumPeriod(p.sa) * 1e6 / u : 0; }
+  function avgPrice(p) {
+    const u = sumPeriod(p.u);
+    if (u) return sumPeriod(p.sa) * 1e6 / u;
+    // No sales qty in the period: the price per unit in the base data still applies.
+    const list = p.pr.filter((v, i) => inPeriod(i) && v);
+    return list.length ? list.reduce((a, v) => a + v, 0) / list.length : 0;
+  }
   const qtySim = (q, ch) => q.reduce((a, v, i) => a + (inPeriod(i) ? Math.max(0, v + qtyAt(ch, i)) : 0), 0);
   const qtyDelta = (p, ch) => qtySim(p.q, ch) - sumPeriod(p.q);
 
@@ -369,6 +375,7 @@
   }
   const renderAllDop = () => {
     rows.forEach(tr => renderDop(tr.querySelector('[data-c=dop]'), items[+tr.dataset.idx]));
+    if (state.sim === 'rekomendasi') $('recBody').querySelectorAll('tr[data-key]').forEach(tr => ownDelta(tr.dataset.key));
   };
 
   // ---------- Sorting (header buttons). Rows keep their order while typing; they re-sort only on a header click. ----------
@@ -415,7 +422,7 @@
   }
   document.querySelectorAll('#productTable th[data-sort] button').forEach(b => b.addEventListener('click', () => {
     const key = b.closest('th').dataset.sort;
-    // A click cycles ascending, descending, then back to the MP Maps order.
+    // A click cycles ascending, descending, then back to the base data order.
     if (sortKey !== key) { sortKey = key; sortDir = 1; } else if (sortDir > 0) sortDir = -1; else sortKey = '';
     applySort();
   }));
@@ -607,7 +614,7 @@
     closeMonths(false);
     state.products = {}; clearInputErrors($('productSection'));
     rows.forEach(renderRow); changed(false);
-    if (recOn()) $('recBody').querySelectorAll('tr[data-key]').forEach(tr => { renderRankRow(tr); ownDelta(tr.dataset.key, 0); });
+    if (recOn()) $('recBody').querySelectorAll('tr[data-key]').forEach(tr => { renderRankRow(tr); ownDelta(tr.dataset.key); });
   };
   $('resetProducts').addEventListener('click', () => window.OpUI.confirm('Discard every qty and price change? The period and exchange rate stay as they are.', resetProducts, 'Discard changes', 'Discard'));
   $('btnResetAll').addEventListener('click', () => window.OpUI.confirm('Reset the period, exchange rate, sales qty and sales price to the base data?', () => {
@@ -624,6 +631,7 @@
   const status = (text, kind) => { const s = $('previewStatus'); s.textContent = text; s.dataset.kind = kind || ''; };
   function invalidatePreview() {
     clearTimeout(timer); ++seq; previewController?.abort();
+    dopStale = true;   // Δ OP cells stay dimmed until the new calculation arrives
     $('summary').classList.remove('loading'); $('summary').setAttribute('aria-busy', 'false');
     $('editor').classList.add('is-calc');
     calculationState = 'invalid';
@@ -746,6 +754,7 @@
     applyFilter();
     updateTotals();
     clearTimeout(timer); ++seq; previewController?.abort();
+    dopStale = true;   // Δ OP cells stay dimmed until the new calculation arrives
     calculationState = invalidInputs().length ? 'invalid' : 'pending';
     $('editor').classList.add('is-calc');
     $('retryPreview').classList.add('hidden');
@@ -775,7 +784,6 @@
   const recQty = $('recQty'), recPrice = $('recPrice');
   const ALL = 100000;
   let recTimer = null, recSeq = 0, recItems = [];
-  const ownTimers = new Map(), ownSeq = new Map();
   const recOn = () => state.sim === 'rekomendasi';
   const recStatus = msg => { $('recStatus').textContent = msg; };
   const noProducts = () => ({ ...payload(), products: {} });
@@ -890,7 +898,7 @@
         ${actCell(item)}
       </tr>`;
     }).join('') || '<tr class="empty-row"><td colspan="12">No models match the filters.</td></tr>';
-    $('recBody').querySelectorAll('tr[data-key]').forEach(tr => { renderRankRow(tr); ownDelta(tr.dataset.key, 0); });
+    $('recBody').querySelectorAll('tr[data-key]').forEach(tr => { renderRankRow(tr); ownDelta(tr.dataset.key); });
     recStatus(sc.empty ? 'Sorted by OP now. Enter a test qty or price to see the OP gain.'
       : `${nf0.format(r.positive)} of ${nf0.format(r.total)} gain profit from ${sc.dQty ? 'the qty test' : 'the price test'}`);
   }
@@ -906,36 +914,13 @@
     tr.querySelector('[data-c=qty]').textContent = nf0.format(sumPeriod(item.q));
     renderInputs(tr, item, effective(item));
   }
-  /** Δ OP from the numbers the user entered for this model (vs no change). */
-  function ownDelta(key, delay = 350) {
-    clearTimeout(ownTimers.get(K(key)));
-    const my = (ownSeq.get(K(key)) || 0) + 1; ownSeq.set(K(key), my);
-    const cell = () => rowOfRank(key)?.querySelector('[data-c=own]');
-    cell()?.classList.remove('loading');
-    const item = itemByKey(key); if (!item) return;
-    const eff = effective(item);
-    if (eff.mixed) { if (cell()) cell().innerHTML = '<span class="muted">per unit</span>'; return; }
-    const v = eff.ch;
-    if (hasMonths(v)) { if (cell()) cell().innerHTML = `<span class="muted" title="Varies by month">${dint(qtyDelta(item, v))} units</span>`; return; }
-    if (!v.dQty && !v.dPrice) { if (cell()) cell().innerHTML = '<span class="muted">–</span>'; return; }
-    if (v.dPrice <= -1) return;
-    const request = { input: noProducts(), dQty: v.dQty, dPrice: v.dPrice, keys: [item.k], top: 1 };
-    ownTimers.set(K(key), setTimeout(async () => {
-      cell()?.classList.add('loading');
-      try {
-        const res = await post(data.urls.recommend, request);
-        if (res.status === 401) { location.reload(); return; }
-        const r = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(r.error || ('HTTP ' + res.status));
-        if (ownSeq.get(K(key)) !== my || !cell()) return;
-        const x = r.items[0];
-        cell().innerHTML = x ? `<b class="${toneCls(x.dOp)}" title="OP ${mn(x.opNow)} → ${mn(x.opAfter)}">${dmn(x.dOp)}</b>` : '<span class="muted">–</span>';
-      } catch (e) {
-        if (ownSeq.get(K(key)) === my && cell()) cell().innerHTML = '<span class="tone-down">failed</span>';
-      } finally {
-        if (ownSeq.get(K(key)) === my) cell()?.classList.remove('loading');
-      }
-    }, delay));
+  /**
+   * Δ OP of this model from every value entered, the same number as the manual grid (last full calculation). It also
+   * shows models the user did not change: their share of the fixed cost moves when other models gain or lose qty.
+   */
+  function ownDelta(key) {
+    const tr = rowOfRank(key), item = itemByKey(key);
+    if (tr && item) renderDop(tr.querySelector('[data-c=own]'), item);
   }
   const rowOfRank = key => Array.from($('recBody').querySelectorAll('tr[data-key]')).find(tr => K(tr.dataset.key) === K(key));
   const syncManualRow = item => { const tr = rows.find(r => K(items[+r.dataset.idx].k) === K(item.k)); if (tr) renderRow(tr); };
@@ -951,7 +936,7 @@
     if (mbtn) { toggleMonths(itemByKey(mbtn.closest('tr[data-key]').dataset.key), mbtn); return; }
     const btn = e.target.closest('[data-reset]'); if (!btn) return;
     const tr = btn.closest('tr[data-key]'), item = itemByKey(tr.dataset.key);
-    clearInputErrors(tr); resetItem(item); renderRankRow(tr); syncManualRow(item); changed(false); ownDelta(item.k, 0);
+    clearInputErrors(tr); resetItem(item); renderRankRow(tr); syncManualRow(item); changed(false); ownDelta(item.k);
   });
   [recQty, recPrice].forEach(el => el.addEventListener('input', () => scheduleRank()));
   $('retryRank').addEventListener('click', () => scheduleRank(0));

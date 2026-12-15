@@ -82,7 +82,7 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
         return run;
     }
 
-    /// <summary>Workbook MP Maps berisi data sesudah simulasi untuk satu log.</summary>
+    /// <summary>Workbook bersusunan data dasar berisi data sesudah simulasi untuk satu log.</summary>
     public async Task<(byte[] Content, string FileName)?> ExportAsync(int runId, CancellationToken ct = default)
     {
         var run = await GetAsync(runId, ct);
@@ -91,7 +91,7 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
         var p = Normalize(ReadParameters(run));
         var sim = DatasetBuilder.FromSimulation(source.Rows, source.Months, p);
 
-        var fx = p.FxGlobal is > 0 ? Fmt.Int(p.FxGlobal.Value) : "Base exchange rate (G4 of each sheet)";
+        var fx = p.FxGlobal is > 0 ? Fmt.Int(p.FxGlobal.Value) : "Base exchange rate (J3 of each sheet)";
         var fxMonths = string.Join(", ", p.FxMonth.Select((v, i) => v is > 0 ? $"{Fmt.Month(i + 1)} {Fmt.Int(v.Value)}" : null).Where(x => x is not null));
         var info = new List<(string, string)>
         {
@@ -111,10 +111,10 @@ public sealed class SimulationService(AppDbContext db, DatasetService datasets, 
             ? $"Δ qty per month: {string.Join(", ", Enumerable.Range(p.MonthStart, p.MonthEnd - p.MonthStart + 1).Select(m => $"{Fmt.Month(m)} {Fmt.DeltaInt(x.Value.QtyFor(m))}"))} (total {Fmt.DeltaInt(x.Value.QtyTotal(p.MonthStart, p.MonthEnd))}) · {Fmt.DeltaPct(x.Value.DPrice, 1)}"
             : $"{Fmt.DeltaInt(x.Value.DQty)} units/month · {Fmt.DeltaPct(x.Value.DPrice, 1)}")));
 
-        var bytes = MpMapsExporter.Write(sim, $"MP Maps Simulation #{run.Number} {run.Name}", info);
+        var bytes = BaseDataExporter.Write(sim, $"Simulation #{run.Number} {run.Name}", info);
         var safe = string.Concat(run.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
         if (safe.Length > 80) safe = safe[..80];
-        return (bytes, $"MP Maps Simulation #{run.Number} - {safe}.xlsx");
+        return (bytes, $"Base Data Simulation #{run.Number} - {safe}.xlsx");
     }
 
     public Task<List<SimulationRun>> ListAsync(CancellationToken ct = default) =>

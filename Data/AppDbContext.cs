@@ -28,7 +28,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasMany(x => x.Issues).WithOne().HasForeignKey(x => x.DatasetId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        b.Entity<DatasetMonth>().HasIndex(x => new { x.DatasetId, x.MonthNo }).IsUnique();
+        b.Entity<DatasetMonth>(e =>
+        {
+            e.HasIndex(x => new { x.DatasetId, x.MonthNo }).IsUnique();
+            e.PrimitiveCollection(x => x.FixedRates);
+        });
 
         b.Entity<CostRow>(e =>
         {
@@ -38,9 +42,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.ProductKey).HasMaxLength(60);
             e.Property(x => x.GroupCode).HasMaxLength(20);
             e.Property(x => x.Series).HasMaxLength(60);
+            e.Property(x => x.Category).HasMaxLength(60).HasDefaultValue("");
+            e.Property(x => x.ProductLine).HasMaxLength(20).HasDefaultValue("");
+            e.Property(x => x.RoyaltyType).HasMaxLength(8).HasDefaultValue("");
             e.Property(x => x.Customer).HasMaxLength(60);
             e.Property(x => x.Region).HasMaxLength(30);
             e.Property(x => x.SourcePart).HasDefaultValue(1);
+            e.PrimitiveCollection(x => x.FixedDetail);
+            e.Ignore(x => x.DseVariable);
+            e.Ignore(x => x.DsePriceRatio);
         });
 
         b.Entity<DatasetIssue>(e =>

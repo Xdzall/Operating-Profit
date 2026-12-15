@@ -19,7 +19,7 @@
         <span class="oh-fill"></span>
         <div class="oh-actions">
             @if (Model.Runs.Count > 0) { <button class="btn btn-secondary" type="button" data-open="fromRunDialog">@Icons.Get("history", 16) <span class="btn-label">Use a simulation</span></button> }
-            <button class="btn btn-primary" type="button" data-open="uploadDrawer" id="openUpload">@Icons.Get("upload", 16) Upload MP Maps</button>
+            <button class="btn btn-primary" type="button" data-open="uploadDrawer" id="openUpload">@Icons.Get("upload", 16) Upload base data</button>
         </div>
     </div>
     <div class="oh-facts">
@@ -59,7 +59,7 @@
                     }
                     else if (!failed && focus.Issues.Count == 0)
                     {
-                        <div class="check-row ok">@Icons.Get("circle-check", 16)<span>All 12 months are present and every month matches the MP Maps Total row.</span></div>
+                        <div class="check-row ok">@Icons.Get("circle-check", 16)<span>All 12 months are present, every model is in Master Model and each month matches its Total Amount row.</span></div>
                     }
                     @foreach (var i in focus.Issues.OrderBy(i => i.Severity == "Error" ? 0 : i.Severity == "Warning" ? 1 : 2).ThenBy(i => i.MonthNo))
                     {
@@ -82,8 +82,8 @@
             <div class="state-block">
                 <span class="state-icon">@Icons.Get("file-spreadsheet", 22)</span>
                 <h2 class="state-title">No base data yet</h2>
-                <p class="state-text">Upload an MP Maps Source file with the 12 sheets Apr to Mar. A file that passes the checks becomes the active base data.</p>
-                <div class="state-actions"><button class="btn btn-primary" type="button" data-open="uploadDrawer">@Icons.Get("upload", 16) Upload MP Maps</button></div>
+                <p class="state-text">Upload a base data file with the 12 sheets Apr to Mar and the Master Model sheet. A file that passes the checks becomes the active base data.</p>
+                <div class="state-actions"><button class="btn btn-primary" type="button" data-open="uploadDrawer">@Icons.Get("upload", 16) Upload base data</button></div>
             </div>
         </section>
     }
@@ -154,7 +154,7 @@
 <dialog class="drawer" id="uploadDrawer" aria-labelledby="uploadTitle">
     <form method="post" action="~/data/upload" enctype="multipart/form-data" id="uploadForm">
         @Html.AntiForgeryToken()
-        <div class="dialog-head"><h2 id="uploadTitle">Upload MP Maps</h2>
+        <div class="dialog-head"><h2 id="uploadTitle">Upload base data</h2>
             <button class="icon-btn" type="button" data-close aria-label="Close">@Icons.Get("x", 16)</button></div>
         <div class="dialog-body">
             <label class="drop" id="drop">
@@ -171,8 +171,10 @@
             <div>
                 <p class="field-label">What is checked</p>
                 <ul class="req-list">
-                    <li>12 sheets, April to March</li>
-                    <li>Sales and profit of each sheet match its Total row</li>
+                    <li>12 sheets, April to March, and the Master Model sheet</li>
+                    <li>Columns are found by their header, so new model rows are read too</li>
+                    <li>Destination, customer and series come from Master Model; a model repeated in a month is used once</li>
+                    <li>Sales and profit of each sheet match its Total Amount row</li>
                     <li>An exchange rate in every month; with two files the rates must match</li>
                 </ul>
             </div>
@@ -219,7 +221,7 @@
             <button class="icon-btn" type="button" data-close aria-label="Close">@Icons.Get("x", 16)</button></div>
         <div class="table-wrap">
             <table class="tbl">
-                        <thead><tr><th>Month</th><th class="num" title="Cell G4">Exchange rate</th><th class="num" title="Cell J4">Import charge</th><th class="num">Qty</th><th class="num">Sales amount</th><th class="num">Operating profit</th></tr></thead>
+                        <thead><tr><th>Month</th><th class="num" title="Cell J3">Exchange rate</th><th class="num" title="Cell N5">Import charge</th><th class="num">Qty</th><th class="num">Sales amount</th><th class="num">Operating profit</th></tr></thead>
                         <tbody>
                         @foreach (var m in months)
                         {

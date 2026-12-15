@@ -15,7 +15,7 @@
     if (files.length > 2) message = 'Choose at most 2 files: one for the CU line and one for the CS line.';
     else if (files.some(f => !/\.(xlsx|xlsm|xls)$/i.test(f.name))) message = 'Only Excel files work here (.xlsx, .xlsm or .xls).';
     else if (files.some(f => f.size > 60 * 1024 * 1024)) message = 'A file is larger than 60 MB. Remove unused sheets or choose a smaller file.';
-    else if (files.some(f => f.size === 0)) message = 'A file is empty. Choose the MP Maps Source file that contains data.';
+    else if (files.some(f => f.size === 0)) message = 'A file is empty. Choose the base data file that contains data.';
     file.setCustomValidity(message);
     file.setAttribute('aria-invalid', String(Boolean(message)));
     error.textContent = message;

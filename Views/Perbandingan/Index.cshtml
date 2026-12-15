@@ -18,8 +18,11 @@
         double LfB, double LfS, double OpB, double OpS)
     {
         public bool IsSet { get; init; }
-        public double PriceB => QtyB != 0 ? SalesB * 1e6 / QtyB : 0;
-        public double PriceS => QtyS != 0 ? SalesS * 1e6 / QtyS : 0;
+        /// <summary>Price per unit in the base data (and simulated), shown when the qty is 0.</summary>
+        public double ListB { get; init; }
+        public double ListS { get; init; }
+        public double PriceB => QtyB != 0 ? SalesB * 1e6 / QtyB : ListB;
+        public double PriceS => QtyS != 0 ? SalesS * 1e6 / QtyS : ListS;
         public double MpB => SalesB - MatB - DseB;
         public double MpS => SalesS - MatS - DseS;
         public double OpPctB => SalesB != 0 ? OpB / SalesB : 0;
@@ -94,7 +97,7 @@
                     </div>
                 </div>
                 <a class="btn btn-secondary" href="~/simulasi?dari=@run.Id" title="Open this simulation in the editor; saving creates a new log">@Icons.Get("pencil", 16) <span class="btn-label">Edit</span></a>
-                <a class="btn btn-secondary" href="~/perbandingan/@run.Id/unduh" data-toast="Preparing the Excel file. The download starts in a moment." title="MP Maps-structured Excel file with the simulated data">@Icons.Get("download", 16) <span class="btn-label">Excel</span></a>
+                <a class="btn btn-secondary" href="~/perbandingan/@run.Id/unduh" data-toast="Preparing the Excel file. The download starts in a moment." title="Excel file in the base data format with the simulated data">@Icons.Get("download", 16) <span class="btn-label">Excel</span></a>
                 <form method="post" action="~/data/dari-simulasi"
                       data-confirm="Make &quot;@run.Name&quot; the active base data? New simulations will be compared against this result. The current base data is kept and can be activated again."
                       data-confirm-title="Make base data" data-confirm-yes="Make base data">
@@ -136,7 +139,7 @@
 {
     var p = Model.Parameters!;
     var period = Fmt.Period(p.MonthStart, p.MonthEnd);
-    // P&L lines in MP Maps order (Qty, Sales, Material, DSE, Marginal profit, Fixed cost, Operating profit).
+    // P&L lines in base data order (Qty, Sales, Material, DSE, Marginal profit, Fixed cost, Operating profit).
     var lines = new (string Name, double B, double S, bool Cost, bool Strong, bool Indent, bool IsQty)[]
     {
         ("Sales qty (units)", r.Base.Qty, r.Sim.Qty, false, false, false, true),
@@ -145,7 +148,7 @@
         ("Direct selling expense", r.Base.Dse, r.Sim.Dse, true, false, false, false),
         ("Marginal profit", r.Base.MarginalProfit, r.Sim.MarginalProfit, false, true, false, false),
         ("Fixed cost", r.Base.Labor + r.Base.FixedOther, r.Sim.Labor + r.Sim.FixedOther, true, false, false, false),
-        ("Permanent labour cost", r.Base.Labor, r.Sim.Labor, true, false, true, false),
+        ("Direct labour cost", r.Base.Labor, r.Sim.Labor, true, false, true, false),
         ("Other fixed cost", r.Base.FixedOther, r.Sim.FixedOther, true, false, true, false),
         ("Operating profit", r.Base.Op, r.Sim.Op, false, true, false, false)
     };
@@ -244,7 +247,7 @@
     @* ---------------- Before and after ---------------- *@
     var seriesList = r.Models.Select(m => m.Series).Distinct().OrderBy(x => x).ToList();
     var split = r.Models.Select(m => new CmpRow(m.Model, m.Type is "CU" or "CS" ? m.Type : "Single", (m.Model + " " + m.Product).ToLowerInvariant(),
-        m.Series, m.Customer, m.Region, m.Type, m.Changed, m.QtyB, m.QtyS, m.SalesB, m.SalesS, m.MatB, m.MatS, m.DseB, m.DseS, m.LaborFixB, m.LaborFixS, m.OpB, m.OpS)).ToList();
+        m.Series, m.Customer, m.Region, m.Type, m.Changed, m.QtyB, m.QtyS, m.SalesB, m.SalesS, m.MatB, m.MatS, m.DseB, m.DseS, m.LaborFixB, m.LaborFixS, m.OpB, m.OpS) { ListB = m.ListPriceB, ListS = m.ListPriceS }).ToList();
     var combined = r.Models.GroupBy(m => m.Type is "CU" or "CS" ? m.Product : m.Model, StringComparer.OrdinalIgnoreCase).Select(g =>
     {
         var f = g.First();
@@ -256,7 +259,11 @@
             f.Series, f.Customer, f.Region, string.Join(" ", g.Select(m => m.Type).Distinct()), g.Any(m => m.Changed),
             qtyRows.Sum(m => m.QtyB), qtyRows.Sum(m => m.QtyS), g.Sum(m => m.SalesB), g.Sum(m => m.SalesS), g.Sum(m => m.MatB), g.Sum(m => m.MatS),
             g.Sum(m => m.DseB), g.Sum(m => m.DseS), g.Sum(m => m.LaborFixB), g.Sum(m => m.LaborFixS), g.Sum(m => m.OpB), g.Sum(m => m.OpS))
-        { IsSet = isSet };
+        {
+            IsSet = isSet,
+            ListB = g.Where(m => m.ListPriceB != 0).Select(m => m.ListPriceB).DefaultIfEmpty(0).Average(),
+            ListS = g.Where(m => m.ListPriceS != 0).Select(m => m.ListPriceS).DefaultIfEmpty(0).Average()
+        };
     }).OrderByDescending(x => x.Changed).ToList();
     split = split.OrderByDescending(x => x.Changed).ToList();
     var mode = p.Mode == SimulationInput.ModeSplit ? "pisah" : "gabung";

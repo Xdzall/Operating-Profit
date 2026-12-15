@@ -1,7 +1,7 @@
 namespace OperatingProfit.Web.Data;
 
 /// <summary>
-/// Satu data dasar: hasil upload MP Maps Source (1 file berisi CU+CS, atau 2 file line CU dan line CS yang digabung),
+/// Satu data dasar: hasil upload file data dasar (1 file berisi CU+CS, atau 2 file line CU dan line CS yang digabung),
 /// atau hasil simulasi yang dijadikan data dasar. Hanya satu yang aktif.
 /// </summary>
 public class Dataset
@@ -35,20 +35,26 @@ public class Dataset
     public List<DatasetIssue> Issues { get; set; } = [];
 }
 
-/// <summary>Header per bulan: kurs dasar dan total baris 4 MP Maps (Juta IDR) untuk cek kecocokan.</summary>
+/// <summary>Header per bulan: kurs, rasio, rate fixed cost, dan total bulan (Juta IDR) dari baris model yang dipakai.</summary>
 public class DatasetMonth
 {
     public int Id { get; set; }
     public int DatasetId { get; set; }
     public int MonthNo { get; set; }            // 1 = Apr … 12 = Mar
-    public double FxBase { get; set; }          // IDR per USD
-    public double ImportRatio { get; set; }
+    public double FxBase { get; set; }          // IDR per USD (sel J3)
+    public double FxYen { get; set; }           // IDR per YEN (sel J4)
+    public double ImportRatio { get; set; }     // rasio import charge (sel N5)
+    /// <summary>Rate fixed cost per SUT (baris 3), urutan sesuai <c>BaseFormat.FixedDetail</c>.</summary>
+    public double[] FixedRates { get; set; } = [];
     public double TotalQty { get; set; }
     public double TotalSales { get; set; }
     public double TotalOp { get; set; }
 }
 
-/// <summary>Nilai per unit (IDR) satu model di satu bulan, ditambah atribut master model.</summary>
+/// <summary>
+/// Nilai per unit (IDR) satu model di satu bulan, ditambah atribut dari sheet Master Model.
+/// Nilai USD (harga ekspor, material import) disimpan dalam IDR pada kurs dasar bulan itu.
+/// </summary>
 public class CostRow
 {
     public long Id { get; set; }
@@ -62,27 +68,69 @@ public class CostRow
     public string ModelCode { get; set; } = "";
     public string UnitType { get; set; } = "Lain";   // CU, CS, Lain
     public string ProductKey { get; set; } = "";     // set (CU+CS) atau kode model
+    /// <summary>Kode grup format MP Maps lama; kosong untuk format data dasar baru.</summary>
     public string? GroupCode { get; set; }
-    public string Series { get; set; } = "";
+    public string Series { get; set; } = "";         // Series 2 (PN, QN, N, …)
+    public string Category { get; set; } = "";       // Series 1 (Inverter, Non-Inverter, 4-WAY CASSETTE, …)
+    public string ProductLine { get; set; } = "";    // Series 3 (RAC, CAC)
+    public string RoyaltyType { get; set; } = "";    // A = % harga, B = 0, C = nilai tetap per unit
     public string Customer { get; set; } = "";
-    public string Region { get; set; } = "";
+    public string Region { get; set; } = "";         // Domestik / Ekspor (Destination)
+    /// <summary>Baris sales service format MP Maps lama.</summary>
     public bool IsService { get; set; }
 
     // Per unit (IDR)
     public double Qty { get; set; }
-    public double Price { get; set; }
-    public double MatUsd { get; set; }        // porsi material USD, dinilai dalam IDR pada kurs dasar
+    public double Price { get; set; }         // harga total (J)
+    public double PriceUsd { get; set; }      // porsi harga dalam USD (ekspor), dinilai dalam IDR pada kurs dasar
+
+    public double MatUsd { get; set; }        // material USD (import), dinilai dalam IDR pada kurs dasar
+    public double MatLocal { get; set; }      // material IDR (local)
+    public double ImportCharge { get; set; }
+    public double DomTrans { get; set; }
+    public double Spoilage { get; set; }
+    public double MatOthers { get; set; }     // others (PL) dan kolom material lain
     public double ImportRatio { get; set; }   // import charge ÷ harga
-    public double Material { get; set; }
-    public double Dse { get; set; }
+    public double Material { get; set; }      // total material (S)
+
+    public double SalesPromo { get; set; }
+    public double Royalty { get; set; }
+    public double Logistic { get; set; }
+    public double ExportCharge { get; set; }
+    public double Warranty { get; set; }      // fixed
+    public double DseOthers { get; set; }     // fixed
+    public double Dse { get; set; }           // total DSE (Z)
+
+    /// <summary>Direct labor (variable, ikut qty).</summary>
     public double Labor { get; set; }
+    public double IndirectLabor { get; set; }
+    public double Moh { get; set; }           // manufacturing exp + production group exp
+    public double Depreciation { get; set; }
+    public double Moulding { get; set; }
+    public double HeadOffice { get; set; }
+    public double IncDecFixed { get; set; }
+    /// <summary>Rincian fixed cost per unit (rate × SUT), urutan sesuai <c>BaseFormat.FixedDetail</c>.</summary>
+    public double[] FixedDetail { get; set; } = [];
+    public double Sut { get; set; }
+
+    /// <summary>Fixed cost per unit selain direct labor, termasuk inc/dec fixed cost.</summary>
     public double FixedOther { get; set; }
     public double OpUnit { get; set; }
     /// <summary>
-    /// Total fixed non-labor bulan ini (IDR) = qty dasar × FixedOther. Tetap saat qty disimulasikan, jadi tetap
-    /// terbawa walau qty hasil simulasi 0 (mis. saat simulasi dijadikan data dasar).
+    /// Fixed non-labor yang ditanggung baris bulan ini (IDR) = qty dasar × FixedOther. Saat qty disimulasikan, total
+    /// bulan tetap dan dibagi ulang ke model menurut qty × rate × SUT (<c>SimulationEngine.ShareFixed</c>).
     /// </summary>
     public double FixedTotal { get; set; }
+    /// <summary>DSE fixed yang ditanggung baris bulan ini (IDR) = qty dasar × (warranty + others); dibagi ulang seperti FixedTotal.</summary>
+    public double DseFixedTotal { get; set; }
+
+    /// <summary>DSE per unit yang ikut qty (tanpa warranty dan others).</summary>
+    public double DseVariable => Dse - Warranty - DseOthers;
+
+    /// <summary>Bagian DSE yang mengikuti harga: sales promotion, export charge, dan royalty kecuali tipe C (nilai tetap).</summary>
+    public double DsePriceRatio => Price != 0
+        ? (SalesPromo + ExportCharge + (string.Equals(RoyaltyType, "C", StringComparison.OrdinalIgnoreCase) ? 0 : Royalty)) / Price
+        : 0;
 }
 
 public class DatasetIssue
