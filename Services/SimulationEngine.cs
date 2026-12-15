@@ -82,9 +82,19 @@ public sealed record SimulationResult(Pl Base, Pl Sim, Bridge Bridge, List<Month
 /// <summary>Nilai per unit (IDR) satu baris setelah simulasi. DseVar = DSE per unit yang ikut qty.</summary>
 public readonly record struct RowSim(double Qty, double Price, double PriceUsd, double MatUsd, double Material, double DseVar)
 {
-    /// <summary>OP total baris (IDR): fixed non-labor dan DSE fixed tetap sebesar nilai dasarnya.</summary>
-    public double Op(CostRow r) => Qty * (Price - Material - DseVar - r.Labor) - r.FixedTotal - r.DseFixedTotal;
+    /// <summary>Sales dikurangi biaya yang ikut qty (IDR). Fixed cost dan DSE fixed dikurangkan terpisah.</summary>
+    public double Contribution(CostRow r) => Qty * (Price - Material - DseVar - r.Labor);
 }
+
+/// <summary>
+/// Fixed cost setelah simulasi, per baris (IDR). Total tiap komponen per bulan tetap, lalu dibagi ulang ke baris menurut
+/// qty simulasi × nilai per unit dasar komponen itu (rate × SUT di format data dasar), jadi rate per SUT ikut dihitung ulang.
+/// </summary>
+/// <param name="Fixed">Fixed non-labor (termasuk inc/dec) yang ditanggung baris.</param>
+/// <param name="DseFixed">DSE fixed (warranty + others) yang ditanggung baris.</param>
+/// <param name="Unit">Nilai per unit tiap komponen sesudah pembagian (rate baru × SUT), tetap ada walau qty 0.</param>
+/// <param name="Ratio">Rate baru ÷ rate dasar per bulan (indeks 0 = Apr) dan komponen; 1 bila tidak dibagi ulang.</param>
+public sealed record FixedShare(double[] Fixed, double[] DseFixed, double[][] Unit, double[][] Ratio);
 
 /// <summary>Satu kandidat rekomendasi: dampak bila skenario diterapkan ke produk ini saja (Juta IDR).</summary>
 public sealed record Recommendation(string Key, string Type, string Series, string Customer, string Region,
@@ -101,12 +111,103 @@ public sealed record Recommendation(string Key, string Type, string Series, stri
 /// <item>harga sim = (harga USD × kurs sim ÷ kurs dasar + harga IDR) × (1 + ΔHarga): harga ekspor (USD) ikut kurs.</item>
 /// <item>material sim = material + (MatUSD sim − MatUSD) + (harga sim − harga) × rasio import charge.</item>
 /// <item>DSE variable sim = DSE variable + (harga sim − harga) × rasio DSE harga (sales promotion, royalty tipe A/B, export charge).</item>
-/// <item>Direct labor ikut qty; warranty, DSE others, indirect labor, MOH, depresiasi, moulding, head office, dan inc/dec tetap.</item>
+/// <item>Direct labor ikut qty.</item>
+/// <item>Warranty, DSE others, indirect labor, MOH, depresiasi, moulding, head office, dan inc/dec: total per bulan tetap,
+/// dibagi ulang ke model menurut qty simulasi × rate × SUT (lihat <see cref="ShareFixed"/>). Model qty 0 yang diberi qty ikut menanggung.</item>
 /// </list>
 /// </summary>
 public static class SimulationEngine
 {
     private const double M = 1_000_000d;
+
+    // ---------- Komponen fixed cost yang dibagi ulang ----------
+
+    /// <summary>Indeks rincian fixed (bukan direct labor) di <see cref="BaseFormat.FixedDetail"/>, urutan komponen 0..n-1.</summary>
+    public static readonly int[] FixedItems = BaseFormat.FixedDetail.Select((d, i) => (d, i)).Where(x => !x.d.Variable).Select(x => x.i).ToArray();
+    public static readonly int PartIncDec = FixedItems.Length;
+    /// <summary>Sisa fixed non-labor tanpa rincian (data lama, atau selisih pembulatan).</summary>
+    public static readonly int PartFixedRest = PartIncDec + 1;
+    public static readonly int PartWarranty = PartIncDec + 2;
+    public static readonly int PartDseOthers = PartIncDec + 3;
+    /// <summary>Sisa DSE fixed tanpa rincian.</summary>
+    public static readonly int PartDseRest = PartIncDec + 4;
+    public static readonly int PartCount = PartIncDec + 5;
+
+    /// <summary>Nilai per unit dasar tiap komponen. Untuk baris ber-qty, jumlahnya sama persis dengan FixedTotal ÷ qty dan DseFixedTotal ÷ qty.</summary>
+    public static double[] UnitParts(CostRow r)
+    {
+        var c = new double[PartCount];
+        double sum = 0;
+        for (var j = 0; j < FixedItems.Length; j++) sum += c[j] = r.FixedDetail.ElementAtOrDefault(FixedItems[j]);
+        sum += c[PartIncDec] = r.IncDecFixed;
+        var fixedUnit = r.Qty > 0 ? r.FixedTotal / r.Qty : r.FixedOther;
+        c[PartFixedRest] = Clean(fixedUnit - sum);
+        c[PartWarranty] = r.Warranty;
+        c[PartDseOthers] = r.DseOthers;
+        var dseUnit = r.Qty > 0 ? r.DseFixedTotal / r.Qty : r.Warranty + r.DseOthers;
+        c[PartDseRest] = Clean(dseUnit - r.Warranty - r.DseOthers);
+        return c;
+
+        static double Clean(double v) => Math.Abs(v) < 0.005 ? 0 : v;   // sisa pembulatan bukan komponen
+    }
+
+    /// <summary>
+    /// Bagi ulang fixed cost per bulan dan per komponen: total komponen = Σ qty dasar × nilai per unit (tetap),
+    /// bagian baris = total × (qty sim × nilai per unit) ÷ Σ (qty sim × nilai per unit). Tanpa perubahan qty hasilnya
+    /// sama persis dengan data dasar. Bila tidak ada baris ber-qty yang memakai komponen itu, bagiannya tetap di baris
+    /// asal (biaya tetap ada walau qty 0). Fixed yang sudah tercatat di baris qty 0 (hasil simulasi lama) tidak dipindah.
+    /// </summary>
+    public static FixedShare ShareFixed(IReadOnlyList<CostRow> rows, IReadOnlyList<double> qtySim, Func<int, bool> reallocate)
+    {
+        var n = rows.Count;
+        var unit = new double[n][];
+        var pool = new double[12, PartCount];
+        var weight = new double[12, PartCount];
+        for (var i = 0; i < n; i++)
+        {
+            var r = rows[i];
+            unit[i] = UnitParts(r);
+            var k = r.MonthNo - 1;
+            if (k is < 0 or > 11) continue;
+            for (var c = 0; c < PartCount; c++)
+            {
+                if (r.Qty > 0) pool[k, c] += r.Qty * unit[i][c];
+                weight[k, c] += qtySim[i] * unit[i][c];
+            }
+        }
+
+        var ratio = new double[12][];
+        var shared = new bool[12, PartCount];
+        for (var k = 0; k < 12; k++)
+        {
+            ratio[k] = new double[PartCount];
+            var on = reallocate(k + 1);
+            for (var c = 0; c < PartCount; c++)
+            {
+                shared[k, c] = on && Math.Abs(weight[k, c]) > 1e-6;
+                ratio[k][c] = shared[k, c] ? pool[k, c] / weight[k, c] : 1;
+            }
+        }
+
+        var fix = new double[n];
+        var dse = new double[n];
+        var unitOut = new double[n][];
+        for (var i = 0; i < n; i++)
+        {
+            var r = rows[i];
+            var k = r.MonthNo - 1;
+            if (k is < 0 or > 11) { fix[i] = r.FixedTotal; dse[i] = r.DseFixedTotal; unitOut[i] = unit[i]; continue; }
+            var u = unitOut[i] = new double[PartCount];
+            for (var c = 0; c < PartCount; c++)
+            {
+                u[c] = unit[i][c] * ratio[k][c];
+                var part = shared[k, c] ? qtySim[i] * u[c] : r.Qty > 0 ? r.Qty * unit[i][c] : 0;
+                if (c >= PartWarranty) dse[i] += part; else fix[i] += part;
+            }
+            if (r.Qty <= 0) { fix[i] += r.FixedTotal; dse[i] += r.DseFixedTotal; }
+        }
+        return new FixedShare(fix, dse, unitOut, ratio);
+    }
 
     public static double FxUsed(SimulationInput p, int monthNo, double fxBase)
     {
@@ -161,40 +262,70 @@ public static class SimulationEngine
         return (fxB, fxS, inPeriod);
     }
 
+    /// <summary>Simulasi per baris untuk semua baris; bulan di luar periode tidak berubah.</summary>
+    private static (RowSim[] Sims, ProductChange?[] Changes) SimulateAll(IReadOnlyList<CostRow> rows, SimulationInput p,
+        double[] fxB, double[] fxS, bool[] inPeriod)
+    {
+        var sims = new RowSim[rows.Count];
+        var changes = new ProductChange?[rows.Count];
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var r = rows[i];
+            var k = r.MonthNo - 1;
+            if (k is < 0 or > 11) { sims[i] = new RowSim(r.Qty, r.Price, r.PriceUsd, r.MatUsd, r.Material, r.DseVariable); continue; }
+            changes[i] = inPeriod[k] ? ChangeFor(p, r) : null;
+            sims[i] = SimulateRow(r, changes[i], fxB[k], fxS[k]);
+        }
+        return (sims, changes);
+    }
+
+    /// <summary>Fixed cost per baris sesudah simulasi <paramref name="p"/> (dibagi ulang di bulan periode).</summary>
+    public static FixedShare ShareFixed(IReadOnlyList<CostRow> rows, IReadOnlyDictionary<int, double> fxBase, SimulationInput p)
+    {
+        var (fxB, fxS, inPeriod) = Months(fxBase, p);
+        var (sims, _) = SimulateAll(rows, p, fxB, fxS, inPeriod);
+        return ShareFixed(rows, sims.Select(s => s.Qty).ToArray(), m => inPeriod[m - 1]);
+    }
+
     public static SimulationResult Run(IReadOnlyList<CostRow> rows, IReadOnlyDictionary<int, double> fxBase, SimulationInput p)
     {
         var (fxB, fxS, inPeriod) = Months(fxBase, p);
 
-        double q0 = 0, q1 = 0, s0 = 0, s1 = 0, m0 = 0, m1 = 0, d0 = 0, d1 = 0, l0 = 0, l1 = 0, f0 = 0;
+        double q0 = 0, q1 = 0, s0 = 0, s1 = 0, m0 = 0, m1 = 0, d0 = 0, d1 = 0, l0 = 0, l1 = 0, f0 = 0, f1 = 0;
         double eVol = 0, ePrice = 0, eImp = 0, eFx = 0;
         var months = new double[12, 6];
         var models = new Dictionary<string, (CostRow First, double[] V)>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var r in rows)
+        var (sims, changes) = SimulateAll(rows, p, fxB, fxS, inPeriod);
+        var share = ShareFixed(rows, sims.Select(s => s.Qty).ToArray(), m => inPeriod[m - 1]);
+
+        for (var i = 0; i < rows.Count; i++)
         {
+            var r = rows[i];
             var k = r.MonthNo - 1;
             if (k is < 0 or > 11) continue;
-            var ch = inPeriod[k] ? ChangeFor(p, r) : null;
+            var ch = changes[i];
 
             var qty = r.Qty;
-            var sim = SimulateRow(r, ch, fxB[k], fxS[k]);
+            var sim = sims[i];
 
             var sales0 = qty * r.Price / M;
             var sales1 = sim.Qty * sim.Price / M;
             var mat0 = qty * r.Material / M;
             var mat1 = sim.Qty * sim.Material / M;
             var dse0 = (qty * r.DseVariable + r.DseFixedTotal) / M;
-            var dse1 = (sim.Qty * sim.DseVar + r.DseFixedTotal) / M;
+            var dse1 = (sim.Qty * sim.DseVar + share.DseFixed[i]) / M;
             var lab0 = qty * r.Labor / M;
             var lab1 = sim.Qty * r.Labor / M;
-            var fix = r.FixedTotal / M;                  // fixed non-labor tetap (DSE fixed ada di dse0/dse1)
-            var op0 = sales0 - mat0 - dse0 - lab0 - fix;
-            var op1 = sales1 - mat1 - dse1 - lab1 - fix;
+            var fix0 = r.FixedTotal / M;                 // fixed non-labor (DSE fixed ada di dse0/dse1)
+            var fix1 = share.Fixed[i] / M;               // total bulan sama, dibagi ulang menurut qty simulasi
+            var op0 = sales0 - mat0 - dse0 - lab0 - fix0;
+            var op1 = sales1 - mat1 - dse1 - lab1 - fix1;
 
             months[k, 0] += qty; months[k, 1] += sim.Qty; months[k, 2] += sales0; months[k, 3] += sales1; months[k, 4] += op0; months[k, 5] += op1;
             if (!inPeriod[k]) continue;
 
-            q0 += qty; q1 += sim.Qty; s0 += sales0; s1 += sales1; m0 += mat0; m1 += mat1; d0 += dse0; d1 += dse1; l0 += lab0; l1 += lab1; f0 += fix;
+            q0 += qty; q1 += sim.Qty; s0 += sales0; s1 += sales1; m0 += mat0; m1 += mat1; d0 += dse0; d1 += dse1; l0 += lab0; l1 += lab1; f0 += fix0; f1 += fix1;
             // Jembatan: DSE yang ikut harga dihitung di efek penyebabnya (harga atau kurs), import charge terpisah.
             var keep = 1 - r.DsePriceRatio;
             var priceFx = PriceAtFx(r, fxB[k], fxS[k]);
@@ -206,7 +337,7 @@ public static class SimulationEngine
             if (!models.TryGetValue(r.ModelCode, out var mv)) models[r.ModelCode] = mv = (r, new double[16]);
             var v = mv.V;
             v[0] += qty; v[1] += sim.Qty; v[2] += sales0; v[3] += sales1; v[4] += mat0; v[5] += mat1; v[6] += dse0; v[7] += dse1;
-            v[8] += lab0 + fix; v[9] += lab1 + fix; v[10] += op0; v[11] += op1;
+            v[8] += lab0 + fix0; v[9] += lab1 + fix1; v[10] += op0; v[11] += op1;
             if (ch is { IsZero: false }) v[12] = 1;
             if (r.Price != 0) { v[13] += r.Price; v[14] += sim.Price; v[15]++; }
         }
@@ -224,7 +355,7 @@ public static class SimulationEngine
             })
             .ToList();
 
-        return new SimulationResult(new Pl(q0, s0, m0, d0, l0, f0), new Pl(q1, s1, m1, d1, l1, f0),
+        return new SimulationResult(new Pl(q0, s0, m0, d0, l0, f0), new Pl(q1, s1, m1, d1, l1, f1),
             new Bridge(eVol, ePrice, eImp, eFx), monthLines, modelLines);
     }
 
@@ -238,25 +369,29 @@ public static class SimulationEngine
     {
         var (fxB, fxS, inPeriod) = Months(fxBase, p);
         var acc = new Dictionary<string, (CostRow First, double[] V, bool Changed)>(StringComparer.OrdinalIgnoreCase);
+        var (sims, changes) = SimulateAll(rows, p, fxB, fxS, inPeriod);
+        // OP sekarang memakai fixed cost yang sudah dibagi ulang menurut simulasi yang sedang diisi.
+        var share = ShareFixed(rows, sims.Select(s => s.Qty).ToArray(), m => inPeriod[m - 1]);
 
-        foreach (var r in rows)
+        for (var i = 0; i < rows.Count; i++)
         {
+            var r = rows[i];
             var k = r.MonthNo - 1;
             if (k is < 0 or > 11 || !inPeriod[k] || r.IsService) continue;
             var key = CandidateKey(r, p.Mode);
             if (onlyKeys is not null && !onlyKeys.Contains(key)) continue;
 
-            var cur = ChangeFor(p, r);
-            var now = SimulateRow(r, cur, fxB[k], fxS[k]);
+            var cur = changes[i];
+            var now = sims[i];
             var next = SimulateRow(r, scenario, fxB[k], fxS[k]);
 
             if (!acc.TryGetValue(key, out var a)) acc[key] = a = (r, new double[6], false);
             var v = a.V;
-            v[0] += (next.Op(r) - now.Op(r)) / M;
+            // Total fixed cost perusahaan tidak berubah, jadi dampak ke OP = selisih kontribusi (sales − biaya yang ikut qty).
+            v[0] += (next.Contribution(r) - now.Contribution(r)) / M;
             v[1] += (next.Qty * next.Price - now.Qty * now.Price) / M;
             v[2] += next.Qty - now.Qty;
-            v[3] += now.Op(r) / M;
-            v[4] += next.Op(r) / M;
+            v[3] += (now.Contribution(r) - share.Fixed[i] - share.DseFixed[i]) / M;
             v[5] += now.Qty * now.Price / M;
             if (cur is { IsZero: false } && !a.Changed) acc[key] = a with { Changed = true };
         }
@@ -268,7 +403,8 @@ public static class SimulationEngine
                 var type = string.Equals(p.Mode, SimulationInput.ModeSplit, StringComparison.OrdinalIgnoreCase)
                     ? f.UnitType : f.UnitType is "CU" or "CS" ? "Set" : "Model";
                 var v = x.Value.V;
-                return new Recommendation(x.Key, type, f.Series, f.Customer, f.Region, v[0], v[1], v[2], v[3], v[4], x.Value.Changed) { SalesNow = v[5] };
+                // OP sesudah = OP sekarang + dampak ke OP perusahaan (pergeseran fixed antar model tidak mengubah total).
+                return new Recommendation(x.Key, type, f.Series, f.Customer, f.Region, v[0], v[1], v[2], v[3], v[3] + v[0], x.Value.Changed) { SalesNow = v[5] };
             })
             .OrderByDescending(x => x.DeltaOp)
             .ThenBy(x => x.Key, StringComparer.OrdinalIgnoreCase)

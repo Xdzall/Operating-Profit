@@ -83,7 +83,7 @@ public sealed class DatasetService(AppDbContext db, IMemoryCache cache)
         };
         var zero = sim.ZeroQtyWithFixed.Select(r => r.ModelCode).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (zero.Count > 0)
-            issues.Add(new DatasetIssue { Severity = "Info", Code = "ZERO_QTY", Message = $"{zero.Count} models now have qty 0; their non-labour fixed cost and fixed DSE are still counted: {string.Join(", ", zero.Take(6))}{(zero.Count > 6 ? ", …" : "")}" });
+            issues.Add(new DatasetIssue { Severity = "Info", Code = "ZERO_QTY", Message = $"{zero.Count} models now have qty 0 but still carry fixed cost that no other model in that month shares, so it stays counted: {string.Join(", ", zero.Take(6))}{(zero.Count > 6 ? ", …" : "")}" });
 
         var ds = new Dataset
         {

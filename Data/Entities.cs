@@ -117,11 +117,11 @@ public class CostRow
     public double FixedOther { get; set; }
     public double OpUnit { get; set; }
     /// <summary>
-    /// Total fixed non-labor bulan ini (IDR) = qty dasar × FixedOther. Tetap saat qty disimulasikan, jadi tetap
-    /// terbawa walau qty hasil simulasi 0 (mis. saat simulasi dijadikan data dasar).
+    /// Fixed non-labor yang ditanggung baris bulan ini (IDR) = qty dasar × FixedOther. Saat qty disimulasikan, total
+    /// bulan tetap dan dibagi ulang ke model menurut qty × rate × SUT (<c>SimulationEngine.ShareFixed</c>).
     /// </summary>
     public double FixedTotal { get; set; }
-    /// <summary>Total DSE fixed bulan ini (IDR) = qty dasar × (warranty + others). Tetap saat qty disimulasikan.</summary>
+    /// <summary>DSE fixed yang ditanggung baris bulan ini (IDR) = qty dasar × (warranty + others); dibagi ulang seperti FixedTotal.</summary>
     public double DseFixedTotal { get; set; }
 
     /// <summary>DSE per unit yang ikut qty (tanpa warranty dan others).</summary>
